@@ -16,14 +16,22 @@ import {
 } from "@/lib/auth/phone";
 import { fetcher } from "@/lib/swr";
 import { OPEN_PLAYER_DRAWER_EVENT, leaguePlayerHref } from "@/lib/leagueLinks";
-import { formatPlayerName, getWeeksSince } from "@/lib/utils";
-import type { MePlayer, MeResponse, PlayerStats } from "@/lib/types";
+import { formatPlayerName, formatShortGameweekDate, getWeeksSince } from "@/lib/utils";
+import type { GameLive, MePlayer, MeResponse, PlayerStats } from "@/lib/types";
 
 export type SheetMode = "sign-in" | "account";
 
 // Name first, then prove it: picking your name is friendlier than opening on
 // "enter your phone number".
-type Step = "pick" | "create" | "phone" | "code" | "photo" | "account" | "delete";
+type Step =
+  | "pick"
+  | "create"
+  | "phone"
+  | "code"
+  | "photo"
+  | "account"
+  | "edit"
+  | "delete";
 
 type ListedPlayer = {
   id: string;
@@ -103,7 +111,6 @@ export default function PlayerAuthSheet({
   const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [photoFromAccount, setPhotoFromAccount] = useState(false);
-  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [photoSource, setPhotoSource] = useState<"camera" | "library">("camera");
   const [deleteCodeSent, setDeleteCodeSent] = useState(false);
@@ -115,7 +122,9 @@ export default function PlayerAuthSheet({
 
   // Profile lines come from the same cached stats the league drawer uses.
   const { data: stats } = useSWR<PlayerStats>(
-    step === "account" && player ? `/api/players/${player.id}/stats` : null,
+    (step === "account" || step === "delete") && player
+      ? `/api/players/${player.id}/stats`
+      : null,
     fetcher
   );
 
@@ -130,6 +139,61 @@ export default function PlayerAuthSheet({
     fetcher,
     { revalidateOnFocus: false }
   );
+  // This week's game, shared with the join page's cache, so the profile can
+  // offer "Join" when you're not on the sheet yet.
+  const { data: live, mutate: refreshLive } = useSWR<GameLive>(
+    step === "account" && player ? "/api/game/overview" : null,
+    fetcher
+  );
+  const openGame = live?.openGameweek ?? null;
+  const myGameEntry =
+    openGame && player ? live?.entries.find((entry) => entry.player_id === player.id) : undefined;
+  const [joinedSlot, setJoinedSlot] = useState<number | null>(null);
+
+  // The lowest free slot: main slots are 1..capacity, so they fill before
+  // subs, and a gap left by someone dropping out gets filled first.
+  const nextFreePosition = (game: GameLive) => {
+    const taken = new Set(game.entries.map((entry) => entry.position));
+    let position = 1;
+    while (taken.has(position)) position += 1;
+    return position;
+  };
+
+  const joinThisWeek = async () => {
+    if (!player || !openGame) return;
+    setBusy(true);
+    setError("");
+    try {
+      // One retry: someone may grab the same slot in the same second.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const current = attempt === 0 && live ? live : await refreshLive();
+        if (!current?.openGameweek) return;
+        const position = nextFreePosition(current);
+        const { ok, data } = await postJson(
+          `/api/gameweeks/${current.openGameweek.id}/slots/claim`,
+          { player_id: player.id, position }
+        );
+        if (ok) {
+          setJoinedSlot(position);
+          void refreshLive();
+          router.refresh();
+          return;
+        }
+        if (data?.code === "player_already_signed_up") {
+          void refreshLive();
+          return;
+        }
+        if (data?.code !== "slot_taken") {
+          setError(data?.message ?? data?.error ?? "Could not join.");
+          return;
+        }
+      }
+      setError("That spot just went. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const listed = useMemo<ListedPlayer[] | null>(
     () => listedData?.players ?? (listedError ? [] : null),
     [listedData, listedError]
@@ -261,8 +325,7 @@ export default function PlayerAuthSheet({
       setPhotoBlob(blob);
       setPhotoPreview(URL.createObjectURL(blob));
       setPhotoSource("library");
-      if (step === "account") {
-        setPhotoMenuOpen(false);
+      if (step === "account" || step === "edit") {
         setPhotoFromAccount(true);
         setStep("photo");
       }
@@ -279,7 +342,7 @@ export default function PlayerAuthSheet({
     setNotice("");
     if (photoFromAccount) {
       setPhotoFromAccount(false);
-      goTo("account");
+      goTo("edit");
       router.refresh();
       return;
     }
@@ -391,8 +454,10 @@ export default function PlayerAuthSheet({
                 ? "Update your photo"
                 : `Add your photo${player ? `, ${player.first_name}` : ""}`
               : step === "delete"
-                ? "Delete your profile?"
-                : "Your profile";
+                ? `Leaving us${player ? `, ${player.first_name}` : ""}?`
+                : step === "edit"
+                  ? "Edit profile"
+                  : "Your profile";
 
   return (
     <Modal
@@ -510,6 +575,7 @@ export default function PlayerAuthSheet({
               autoComplete="given-name"
               value={firstName}
               onChange={(event) => setFirstName(event.target.value)}
+              placeholder="First name (or nickname)"
               className="ui-input mt-2"
               autoFocus
             />
@@ -774,10 +840,9 @@ export default function PlayerAuthSheet({
               {/* The whole avatar is the edit control; the badge just says so. */}
               <button
                 type="button"
-                onClick={() => setPhotoMenuOpen((open) => !open)}
+                onClick={() => goTo("edit")}
                 className="group relative shrink-0 rounded-full"
-                aria-label={player.avatar_url ? "Change photo" : "Add photo"}
-                aria-expanded={photoMenuOpen}
+                aria-label="Edit profile"
               >
                 <PlayerAvatar player={player} className="h-16 w-16 text-lg" />
                 <span className="absolute -bottom-1 -right-1 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[var(--color-primary-dark)] text-white shadow-[0_2px_6px_rgba(15,61,52,0.25)] transition group-active:scale-95">
@@ -794,45 +859,6 @@ export default function PlayerAuthSheet({
                 <p className="text-xs font-semibold text-[var(--color-success)]">Verified</p>
               </div>
             </div>
-
-            {photoMenuOpen ? (
-              <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
-                <button
-                  type="button"
-                  className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-[var(--color-primary-dark)]"
-                  onClick={() => {
-                    setPhotoMenuOpen(false);
-                    setPhotoFromAccount(true);
-                    setCameraOpen(true);
-                    goTo("photo");
-                  }}
-                  disabled={busy}
-                >
-                  Take a selfie
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-[var(--color-primary-dark)]"
-                  onClick={() => libraryInputRef.current?.click()}
-                  disabled={busy}
-                >
-                  Choose from library
-                </button>
-                {player.avatar_url ? (
-                  <button
-                    type="button"
-                    className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-[var(--color-danger)]"
-                    onClick={() => {
-                      setPhotoMenuOpen(false);
-                      void removePhoto();
-                    }}
-                    disabled={busy}
-                  >
-                    Remove photo
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
 
             <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--off-white-green)] px-4 py-3 text-center text-sm">
               {stats ? (
@@ -858,16 +884,100 @@ export default function PlayerAuthSheet({
               ) : null}
             </div>
 
-            <div className="mt-5 flex items-center justify-center gap-4 text-xs font-semibold">
+            {openGame ? (
+              myGameEntry || joinedSlot ? (
+                <p className="mt-3 text-center text-sm font-semibold text-[var(--color-success)]">
+                  You&apos;re in for {formatShortGameweekDate(openGame.game_date)}
+                  {(myGameEntry?.position ?? joinedSlot) !== null
+                    ? ` · slot ${myGameEntry?.position ?? joinedSlot}`
+                    : ""}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-secondary-strong mt-3 w-full border"
+                  onClick={() => void joinThisWeek()}
+                  disabled={busy}
+                >
+                  {busy ? "Joining..." : `Join ${formatShortGameweekDate(openGame.game_date)}'s game`}
+                </button>
+              )
+            ) : null}
+
+            <button
+              type="button"
+              className="ui-btn ui-btn-secondary mx-auto mt-4 flex w-4/5"
+              onClick={() => void signOut()}
+              disabled={busy}
+            >
+              Sign out
+            </button>
+          </div>
+        ) : null}
+
+        {/* Its own screen, like the sign-in steps, rather than a menu that
+            unfolds inside the profile. */}
+        {step === "edit" && player ? (
+          <div className="text-center">
+            <div className="flex justify-center">
+              <div
+                className={`rounded-full p-1 ${
+                  player.avatar_url
+                    ? "bg-[var(--color-rank-gold)]"
+                    : "border-2 border-dashed border-[rgba(15,61,52,0.2)]"
+                }`}
+              >
+                <PlayerAvatar player={player} className="h-28 w-28 text-3xl" />
+              </div>
+            </div>
+            <p className="mt-3 text-base font-semibold text-[var(--color-text)]">
+              {formatPlayerName(player)}
+            </p>
+            <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
+              {player.avatar_url
+                ? "Your photo shows next to your name on the sheet."
+                : "Add a photo so everyone can spot you on the sheet."}
+            </p>
+
+            <button
+              type="button"
+              className="ui-btn ui-btn-primary mt-5 w-full"
+              onClick={() => {
+                setPhotoFromAccount(true);
+                setCameraOpen(true);
+                goTo("photo");
+              }}
+              disabled={busy}
+            >
+              Take a selfie
+            </button>
+            <button
+              type="button"
+              className="ui-btn ui-btn-secondary mt-2 w-full"
+              onClick={() => libraryInputRef.current?.click()}
+              disabled={busy}
+            >
+              Choose from library
+            </button>
+            {player.avatar_url ? (
               <button
                 type="button"
-                className="rounded-full border border-[var(--color-border)] px-4 py-1.5 text-[var(--color-text-secondary)] underline underline-offset-2 hover:text-[var(--color-text)]"
-                onClick={() => void signOut()}
+                className="ui-btn ui-btn-secondary mt-2 w-full text-[var(--color-danger)]"
+                onClick={() => void removePhoto()}
                 disabled={busy}
               >
-                Sign out
+                {busy ? "Removing..." : "Remove photo"}
               </button>
-            </div>
+            ) : null}
+
+            <button
+              type="button"
+              className="mt-4 w-full text-center text-xs font-semibold text-[var(--color-text-secondary)]"
+              onClick={() => goTo("account")}
+              disabled={busy}
+            >
+              Back to profile
+            </button>
             <button
               type="button"
               className="mt-6 w-full text-center text-[11px] font-medium text-[var(--color-text-secondary)] opacity-60 hover:opacity-100"
@@ -883,13 +993,28 @@ export default function PlayerAuthSheet({
 
         {step === "delete" && player ? (
           <div>
-            <p className="text-sm text-[var(--color-text)]">
-              This removes your phone number and photo and signs you out on every device.
-            </p>
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-              Your name and match history stay, so results and the league table don&apos;t
-              change. You can claim your name again later.
-            </p>
+            <div className="flex flex-col items-center text-center">
+              <PlayerAvatar player={player} className="h-20 w-20 text-xl" />
+              <p className="mt-3 text-sm text-[var(--color-text)]">
+                Deleting your profile removes your phone number
+                {player.avatar_url ? " and photo" : ""} and signs you out on every device.
+              </p>
+            </div>
+
+            {/* What they keep, in their own numbers, so it doesn't read like
+                their history disappears with the profile. */}
+            <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--off-white-green)] px-4 py-3 text-sm">
+              <p className="font-semibold text-[var(--color-text)]">
+                Your football stays, {player.first_name}
+              </p>
+              <p className="mt-1 text-[var(--color-text-secondary)]">
+                {stats && stats.gamesPlayed > 0
+                  ? `All ${stats.gamesPlayed} game${stats.gamesPlayed === 1 ? "" : "s"} and your ${stats.record.w}W ${stats.record.d}D ${stats.record.l}L record stay on the league table.`
+                  : "Your name stays on the list and any results stay as they are."}{" "}
+                Pick &ldquo;{formatPlayerName(player)}&rdquo; and sign in again whenever you
+                want back in.
+              </p>
+            </div>
 
             {deleteCodeSent ? (
               <form
@@ -926,7 +1051,8 @@ export default function PlayerAuthSheet({
             ) : (
               <>
                 <p className="mt-4 text-sm text-[var(--color-text-secondary)]">
-                  To confirm it&apos;s you, we&apos;ll text a code to your verified number.
+                  To make sure it&apos;s really you, {player.first_name}, we&apos;ll text a
+                  code to your verified number.
                 </p>
                 <button
                   type="button"
@@ -942,7 +1068,7 @@ export default function PlayerAuthSheet({
             <button
               type="button"
               className="mt-3 w-full text-center text-xs font-semibold text-[var(--color-text-secondary)]"
-              onClick={() => goTo("account")}
+              onClick={() => goTo("edit")}
               disabled={busy}
             >
               Keep my profile

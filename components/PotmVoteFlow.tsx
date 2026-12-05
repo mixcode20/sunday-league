@@ -652,6 +652,28 @@ export default function PotmVoteFlow({
           })}
         </div>
 
+        {/* Watching the results without being signed in: offer the way in.
+            Once signed in they drop back to the vote itself, which then shows
+            the picker (or "you weren't in this game"). */}
+        {!signedInPlayer && !votingClosed ? (
+          <div className="mt-5 rounded-[8px] border border-[var(--color-border)] bg-white p-4 text-center">
+            <p className="text-sm font-semibold text-[var(--color-text)]">Played in this game?</p>
+            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+              Sign in to cast your vote. Voting stays anonymous.
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                const player = await requirePlayer("Sign in to vote.");
+                if (player) setSpectating(false);
+              }}
+              className="ui-btn ui-btn-primary mt-3 w-full"
+            >
+              Sign in to vote
+            </button>
+          </div>
+        ) : null}
+
         <div className="mt-5">
           <Link
             href="/league"

@@ -11,6 +11,7 @@ import { buildEntryPositionMap, capacityForFormat, getSubSlotPositions } from "@
 import { debugPerfEnabled } from "@/lib/swr";
 import { usePlayerAuth } from "@/components/PlayerAuthProvider";
 import PlayerAvatar from "@/components/PlayerAvatar";
+import SelectCheck from "@/components/SelectCheck";
 import { formatPlayerName, getWeeksSince } from "@/lib/utils";
 
 type JoinSlotsProps = {
@@ -50,6 +51,8 @@ export default function JoinSlots({
   const [newFirst, setNewFirst] = useState("");
   const [newLast, setNewLast] = useState("");
   const [playerSearch, setPlayerSearch] = useState("");
+  // Organiser picker: tick several players, then add them all at once.
+  const [selectedToAdd, setSelectedToAdd] = useState<string[]>([]);
   const [liveEntries, setLiveEntries] = useState<GameweekPlayer[]>(entries);
   const [openSlot, setOpenSlot] = useState<number | null>(null);
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
@@ -612,6 +615,7 @@ export default function JoinSlots({
       return;
     }
     setPlayerSearch("");
+    setSelectedToAdd([]);
     setOpenSlot(slotIndex);
   };
 
@@ -634,20 +638,46 @@ export default function JoinSlots({
     await joinPlayer(signedIn.id, targetSlot, { ...signedIn, archived: false });
   };
 
-  const selectPlayer = async (playerId: string) => {
-    if (openSlot === null || isSlotPending(openSlot)) return;
-    const { position: targetSlot, movedToMain } = resolveJoinTargetSlot(openSlot);
-    if (movedToMain) {
-      setMessage(`Moved into Player #${targetSlot} (main slots fill first)`);
+  const toggleSelectedToAdd = (playerId: string) => {
+    setSelectedToAdd((current) =>
+      current.includes(playerId)
+        ? current.filter((id) => id !== playerId)
+        : [...current, playerId]
+    );
+  };
+
+  // Adds every ticked player. The first goes in the tapped slot (or the first
+  // free main slot, as for a single add); the rest take the lowest free slots
+  // after it, so main slots fill before subs.
+  const addSelectedPlayers = async () => {
+    if (openSlot === null || selectedToAdd.length === 0) return;
+    const { position: firstSlot } = resolveJoinTargetSlot(openSlot);
+    const used = new Set(
+      Object.keys(mergedPositionMap).map((key) => Number(key))
+    );
+    const positions: number[] = [firstSlot];
+    used.add(firstSlot);
+    let candidate = 1;
+    while (positions.length < selectedToAdd.length) {
+      if (!used.has(candidate)) {
+        positions.push(candidate);
+        used.add(candidate);
+      }
+      candidate += 1;
     }
+
+    const toAdd = selectedToAdd;
     setOpenSlot(null);
-    const result = await joinPlayer(playerId, targetSlot);
-    if (result.ok) {
-      setOpenSlot(null);
-    } else {
-      setPlayerSearch("");
-      setOpenSlot(targetSlot);
-    }
+    setSelectedToAdd([]);
+    const results = await Promise.all(
+      toAdd.map((playerId, index) => joinPlayer(playerId, positions[index]))
+    );
+    const failed = results.filter((result) => !result.ok).length;
+    setMessage(
+      failed === 0
+        ? `Added ${toAdd.length} player${toAdd.length === 1 ? "" : "s"}.`
+        : `Added ${toAdd.length - failed} of ${toAdd.length}. ${failed} couldn't be added; see the slots below.`
+    );
   };
 
   const handleAddNew = () => {
@@ -1145,8 +1175,14 @@ export default function JoinSlots({
                 <button
                   key={player.id}
                   type="button"
-                  onClick={() => selectPlayer(player.id)}
-                  className="mb-2 flex w-full items-center gap-3 rounded-[8px] border border-[var(--color-border)] bg-[var(--off-white-green)] px-4 py-3 text-left text-sm text-[var(--color-text)] transition hover:border-[rgba(31,122,99,0.22)] hover:bg-[var(--color-surface-highlight)]"
+                  onClick={() => toggleSelectedToAdd(player.id)}
+                  role="checkbox"
+                  aria-checked={selectedToAdd.includes(player.id)}
+                  className={`mb-2 flex w-full items-center gap-3 rounded-[8px] border border-[var(--color-border)] px-4 py-3 text-left text-sm text-[var(--color-text)] transition-colors ${
+                    selectedToAdd.includes(player.id)
+                      ? "bg-[rgba(31,122,99,0.12)]"
+                      : "bg-[var(--off-white-green)] hover:bg-[var(--color-surface-highlight)]"
+                  }`}
                   disabled={openSlot === null ? true : isSlotPending(openSlot)}
                 >
                   <span className="min-w-0 flex flex-1 items-center gap-3">
@@ -1160,9 +1196,7 @@ export default function JoinSlots({
                       </span>
                     </span>
                   </span>
-                  <span className="inline-flex shrink-0 items-center justify-center text-[var(--color-text-secondary)]">
-                    {plusIcon("h-[14px] w-[14px]")}
-                  </span>
+                  <SelectCheck checked={selectedToAdd.includes(player.id)} />
                 </button>
               ))
             ) : availablePlayers.length > 0 ? (
@@ -1182,11 +1216,25 @@ export default function JoinSlots({
             )}
           </div>
 
-          <div className="sticky bottom-0 mt-4 shrink-0 border-t border-[var(--color-border)] bg-white/95 pt-4 backdrop-blur">
+          <div className="sticky bottom-0 mt-4 shrink-0 space-y-2 border-t border-[var(--color-border)] bg-white/95 pt-4 backdrop-blur">
+            {selectedToAdd.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void addSelectedPlayers()}
+                className="flex w-full items-center justify-center gap-2 rounded-[8px] border border-[rgba(15,61,52,0.1)] bg-[var(--color-primary-dark)] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(15,61,52,0.18)]"
+                disabled={openSlot === null ? true : isSlotPending(openSlot)}
+              >
+                Add {selectedToAdd.length} player{selectedToAdd.length === 1 ? "" : "s"}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={handleAddNew}
-              className="flex w-full items-center justify-center gap-2 rounded-[8px] border border-[rgba(15,61,52,0.1)] bg-[var(--color-primary-dark)] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(15,61,52,0.18)]"
+              className={
+                selectedToAdd.length > 0
+                  ? "ui-btn ui-btn-secondary flex w-full items-center justify-center gap-2"
+                  : "flex w-full items-center justify-center gap-2 rounded-[8px] border border-[rgba(15,61,52,0.1)] bg-[var(--color-primary-dark)] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(15,61,52,0.18)]"
+              }
               disabled={openSlot === null ? true : isSlotPending(openSlot)}
             >
               {plusIcon("h-[14px] w-[14px]")}

@@ -146,6 +146,9 @@ export const getLeagueOverview = async (
     rows.push({
       id: player.id,
       name: formatPlayerName(player),
+      firstName: player.first_name,
+      lastName: player.last_name,
+      avatarUrl: player.avatar_url ?? null,
       archived: player.archived,
       gp,
       gamesWithScore,

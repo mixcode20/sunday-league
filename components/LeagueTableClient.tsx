@@ -3,16 +3,18 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { OPEN_PLAYER_DRAWER_EVENT } from "@/lib/leagueLinks";
-import { preload, useSWRConfig } from "swr";
+import useSWR, { preload, useSWRConfig } from "swr";
 import { fetcher } from "@/lib/swr";
 import { archivePlayer } from "@/app/actions/players";
 import Modal from "@/components/Modal";
 // One import site shared by the lazy component and the preloader. A separate
 // import() expression is a different site and warms a different chunk, which
 // left the one dynamic() actually awaits still downloading after the tap.
+import PlayerAvatar from "@/components/PlayerAvatar";
 import PlayerDrawer from "@/components/PlayerDrawer";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
-import type { LeagueSortDirection, LeagueStatRow } from "@/lib/types";
+import type { LeagueSortDirection, LeagueStatRow, PlayerStats } from "@/lib/types";
+import { formatShortGameDate } from "@/lib/utils";
 
 // Warm the stats request as the pointer lands rather than on click, so the
 // drawer usually opens against SWR's cache. Deduped through that cache.
@@ -43,6 +45,42 @@ const compareNumeric = (
   b: number,
   direction: LeagueSortDirection
 ) => (direction === "desc" ? b - a : a - b);
+
+// "Last played Sun 29 Nov" over the stat columns of an open row. Reads the
+// same cached stats request the drawer makes, so it costs nothing extra.
+// The GP column is 11% of the table and the five stat columns 60%, so GP
+// takes 11/60 of the pill to stay centred under its own header.
+const GP_SHARE_OF_STATS = `${(11 / 60) * 100}%`;
+
+function LastPlayedOverlay({ playerId, gp }: { playerId: string; gp: number }) {
+  const { data } = useSWR<PlayerStats>(`/api/players/${playerId}/stats`, fetcher);
+  return (
+    <div className="flex min-h-8 items-center whitespace-nowrap rounded-full bg-[rgba(15,61,52,0.06)] text-[11px] text-[var(--color-text-secondary)] animate-[ui-fade-in_200ms_ease-out]">
+      <span
+        className="shrink-0 text-center text-xs text-[var(--color-text-secondary)]"
+        style={{ width: GP_SHARE_OF_STATS }}
+      >
+        {gp}
+      </span>
+      <span className="flex min-w-0 flex-1 items-center justify-end gap-1 pr-2.5">
+      {data ? (
+        data.lastPlayedDate ? (
+          <>
+            Last played
+            <span className="font-semibold text-[var(--color-text)]">
+              {formatShortGameDate(data.lastPlayedDate)}
+            </span>
+          </>
+        ) : (
+          "No games yet"
+        )
+      ) : (
+        <span className="h-3 w-28 animate-pulse rounded bg-[rgba(15,61,52,0.1)]" />
+      )}
+      </span>
+    </div>
+  );
+}
 
 export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   const { isUnlocked, organiserPin } = useOrganiserMode();
@@ -89,9 +127,9 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   // the target every frame, so it eases onto where the row actually is.
   useEffect(() => {
     if (!scrollRequest) return;
-    const SCROLL_MARGIN = 30;
-    // Stop a further 5% of the screen short, so the open drawer sits a touch
-    // lower with breathing room under the sticky header.
+    const SCROLL_MARGIN = 18;
+    // Plus 5% of the screen height, so an opened row sits a little lower than
+    // flush under the sticky header.
     const EXTRA_OFFSET_RATIO = 0.05;
     const DURATION_MS = 550;
     const START_DELAY_MS = 120;
@@ -366,9 +404,19 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                       <td className="px-2 py-2.5 align-middle text-center text-[10px] font-medium text-[var(--color-text-secondary)] opacity-50">
                         {index + 1}
                       </td>
-                      <td className="py-2.5 pl-0 pr-3 align-middle font-medium text-[var(--color-text)]">
+                      <td className="py-2.5 pl-[5px] pr-3 align-middle font-medium text-[var(--color-text)]">
                         <div className={`relative flex min-h-8 items-center ${isUnlocked ? "pr-[4.25rem]" : "pr-5"}`}>
-                          <span>{row.name}</span>
+                          {isExpanded ? (
+                            <PlayerAvatar
+                              player={{
+                                first_name: row.firstName ?? row.name,
+                                last_name: row.lastName ?? "",
+                                avatar_url: row.avatarUrl ?? null,
+                              }}
+                              className="mr-2 h-7 w-7 animate-[ui-fade-in_200ms_ease-out]"
+                            />
+                          ) : null}
+                          <span className="min-w-0 truncate">{row.name}</span>
                           <span className={`absolute top-1/2 -translate-y-1/2 select-none text-sm font-bold text-[var(--color-text-secondary)] opacity-[0.65] ${isUnlocked ? "right-9" : "right-0"}`}>
                             {isExpanded ? "−" : "+"}
                           </span>
@@ -389,15 +437,27 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                           ) : null}
                         </div>
                       </td>
-                      <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.gp}</td>
-                      <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.w}</td>
-                      <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.l}</td>
-                      <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">
-                        {row.winPct.toFixed(0)}%
-                      </td>
-                      <td className={`px-2 py-2.5 align-middle text-center font-medium ${row.goalDifference > 0 ? "text-[var(--color-success)]" : row.goalDifference < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-text-secondary)]"}`}>
-                        {row.goalDifference}
-                      </td>
+                      {isExpanded ? (
+                        // While open, the drawer below shows the figures in
+                        // full, so the stat columns give way to one pill: GP,
+                        // still under its own column, then when they last
+                        // played.
+                        <td colSpan={5} className="px-0 py-2.5 align-middle">
+                          <LastPlayedOverlay playerId={row.id} gp={row.gp} />
+                        </td>
+                      ) : (
+                        <>
+                          <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.gp}</td>
+                          <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.w}</td>
+                          <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.l}</td>
+                          <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">
+                            {row.winPct.toFixed(0)}%
+                          </td>
+                          <td className={`px-2 py-2.5 align-middle text-center font-medium ${row.goalDifference > 0 ? "text-[var(--color-success)]" : row.goalDifference < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-text-secondary)]"}`}>
+                            {row.goalDifference}
+                          </td>
+                        </>
+                      )}
                     </tr>
                     {isExpanded && (
                       <tr className="bg-[var(--color-surface-highlight)]">

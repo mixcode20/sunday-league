@@ -11,6 +11,9 @@
   --color-text: #1e1e1e;
   --color-text-secondary: #667085;
   --color-border: #e5e7eb;
+  /* Unchecked checkbox/radio rings. Was referenced but never defined,
+     so those rings rendered with no visible border. */
+  --color-border-strong: rgba(15, 61, 52, 0.28);
   --color-success: #16a34a;
   --color-warning: #f59e0b;
   --color-danger: #e5484d;
@@ -234,9 +237,12 @@
       background-color 160ms ease;
   }
 
+  /* Focus is drawn inside the border, not as an outer glow: inputs often sit
+     in scrolling panels (modals, sheets) whose overflow clips anything drawn
+     outside the box, which cut the old 4px halo off at the edges. */
   .ui-input:focus {
-    border-color: rgba(31, 122, 99, 0.45);
-    box-shadow: 0 0 0 4px rgba(31, 122, 99, 0.12);
+    border-color: var(--color-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary);
   }
 
   .ui-input:read-only {
@@ -343,5 +349,21 @@
 
   to {
     transform: translateX(100%);
+  }
+}
+
+/* Gentle entrance for things that appear when a league row opens. */
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-[ui-fade-in"] {
+    animation: none;
   }
 }

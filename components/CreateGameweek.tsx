@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { formatFullDayDate, getNextSundayISO, getWeeksSince } from "@/lib/utils";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import Modal from "@/components/Modal";
+import SelectCheck from "@/components/SelectCheck";
 import type { GameweekStatus, Player } from "@/lib/types";
 import { capacityForFormat, DEFAULT_GAME_FORMAT, type GameFormat } from "@/lib/slots";
 import { formatPlayerName } from "@/lib/utils";
@@ -358,22 +359,14 @@ export default function CreateGameweek({
                         className="flex cursor-pointer items-center gap-3 rounded-[8px] px-2 py-2 text-sm text-[var(--color-text)] hover:bg-[rgba(15,61,52,0.04)]"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-3">
-                          <span
-                            className={`relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--color-primary-dark)] ${
-                              checked
-                                ? "border-[var(--color-primary-dark)] bg-[var(--color-primary-dark)]"
-                                : "border-[var(--color-border-strong)] bg-white"
-                            }`}
-                          >
+                          <span className="relative flex shrink-0 rounded-full has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--color-primary-dark)]">
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => togglePlayer(player.id)}
                               className="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-full opacity-0"
                             />
-                            <span
-                              className={`h-2 w-2 rounded-full bg-white ${checked ? "opacity-100" : "opacity-0"}`}
-                            />
+                            <SelectCheck checked={checked} className="h-5 w-5" />
                           </span>
                           <span className="truncate">{formatPlayerName(player)}</span>
                         </span>

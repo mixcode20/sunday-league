@@ -7,6 +7,7 @@ type ListedPlayer = {
   first_name: string;
   last_name: string;
   archived: boolean;
+  avatar_url?: string | null;
   games_played?: number;
   last_game_date?: string | null;
 };
@@ -28,7 +29,7 @@ export const listPlayers = async (
 
   const archivedQuery = supabase
     .from("players")
-    .select("id, first_name, last_name, archived");
+    .select("id, first_name, last_name, archived, avatar_url");
 
   const archivedResult = activeOnly
     ? await archivedQuery.eq("archived", false).order("first_name", { ascending: true })

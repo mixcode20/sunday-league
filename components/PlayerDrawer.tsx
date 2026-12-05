@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { fetcher } from "@/lib/swr";
 import Modal from "@/components/Modal";
 import TeamsReadOnly from "@/components/TeamsReadOnly";
-import { formatGameweekDate, formatShortGameDate, getGameweekWinner } from "@/lib/utils";
+import { formatGameweekDate, getGameweekWinner } from "@/lib/utils";
 import type {
   Gameweek,
   GameweekPlayer,
@@ -309,7 +309,7 @@ function Stat({
         </p>
         {badge ? (
           <span
-            className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[10px] font-bold uppercase tracking-[0.08em] ${
+            className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[8px] font-bold uppercase tracking-[0.08em] ${
               badgeClass ?? "bg-[rgba(31,122,99,0.12)] text-[var(--color-text)]"
             }`}
             style={badgeStyle}
@@ -339,40 +339,7 @@ function Stat({
 function PlayerDrawerPreview({ row }: { row: LeagueStatRow }) {
   return (
     <>
-      <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
-      <Card>
-        <div className="flex items-stretch gap-3">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex gap-1">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]"
-                  style={{ width: 25, height: 38 }}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="w-px shrink-0 bg-[rgba(15,61,52,0.08)]" />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className={KICKER}>PPG</p>
-              <p className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--color-text)]">
-                {row.ppg.toFixed(2)}
-              </p>
-            </div>
-            <div className="mt-2 h-8 animate-pulse rounded bg-[rgba(15,61,52,0.08)]" />
-          </div>
-        </div>
-      </Card>
-
-      {/* Reserves the height of the "Last played" line so the Record section
-          does not jump down when the stats arrive. */}
-      <p className="mt-3 text-[11px] text-transparent" aria-hidden="true">
-        &nbsp;
-      </p>
-
-      <SectionHeader label="Record" meta={`${row.gp} GP`} className="mt-4" />
+      {/* No "Record" label: the games-played bar heads the drawer. */}
       <Card>
         <RecordBar w={row.w} d={row.d} l={row.l} />
         <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
@@ -384,10 +351,39 @@ function PlayerDrawerPreview({ row }: { row: LeagueStatRow }) {
           <Stat value="-" label="Heaviest loss" />
         </div>
       </Card>
+
+      <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
+      <Card>
+        <div className="flex items-stretch gap-3">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className={KICKER}>PPG</p>
+              <p className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+                {row.ppg.toFixed(2)}
+              </p>
+            </div>
+            <div className="mt-2 h-8 animate-pulse rounded bg-[rgba(15,61,52,0.08)]" />
+          </div>
+          <div className="w-px shrink-0 bg-[rgba(15,61,52,0.08)]" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex gap-1">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]"
+                  style={{ width: 25, height: 38 }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </Card>
     </>
   );
 }
 
+// One neutral, softly bordered bar for games played; the W / D / L split sits
+// inside it as a stacked inner bar, so the total frames the breakdown.
 function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
   const total = w + d + l;
   if (total === 0) {
@@ -399,7 +395,11 @@ function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
     { count: l, label: `${l} L`, bg: "var(--color-danger)", text: "#ffffff" },
   ];
   return (
-    <div className="flex h-[26px] w-full overflow-hidden rounded-[6px]">
+    <div className="flex h-[32px] w-full items-center gap-2 rounded-[8px] border border-[rgba(15,61,52,0.12)] bg-[var(--off-white-green)] p-[3px] pl-2.5">
+      <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-[var(--color-text)]">
+        {total} <span className="font-semibold text-[var(--color-text-secondary)]">GP</span>
+      </span>
+      <div className="flex h-full min-w-0 flex-1 overflow-hidden rounded-[5px]">
       {segments.map((segment) =>
         segment.count === 0 ? null : (
           <div
@@ -419,6 +419,7 @@ function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
           </div>
         )
       )}
+      </div>
     </div>
   );
 }
@@ -533,6 +534,36 @@ export default function PlayerDrawer({
 
   return (
     <>
+      {/* Record */}
+      {/* No "Record" label: the games-played bar heads the drawer. */}
+      <Card>
+        <RecordBar w={data.record.w} d={data.record.d} l={data.record.l} />
+        <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
+          <Stat
+            value={winRate !== null ? `${Math.round(winRate * 100)}%` : "-"}
+            label="Win rate"
+          />
+          <Stat
+            value={
+              data.biggestWin
+                ? `${data.biggestWin.goalsFor}–${data.biggestWin.goalsAgainst}`
+                : "-"
+            }
+            label="Biggest win"
+            valueClass={data.biggestWin ? "text-[var(--color-success)]" : undefined}
+          />
+          <Stat
+            value={
+              data.heaviestDefeat
+                ? `${data.heaviestDefeat.goalsFor}–${data.heaviestDefeat.goalsAgainst}`
+                : "-"
+            }
+            label="Heaviest loss"
+            valueClass={data.heaviestDefeat ? "text-[var(--color-danger)]" : undefined}
+          />
+        </div>
+      </Card>
+
       {/* Form + PPG */}
       <SectionHeader
         label="Form"
@@ -541,6 +572,16 @@ export default function PlayerDrawer({
       />
       <Card>
         <div className="flex items-stretch gap-3">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className={KICKER}>PPG</p>
+              <p className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+                {data.ppg.toFixed(2)}
+              </p>
+            </div>
+            <PpgSparkline data={data.ppgTrend} />
+          </div>
+          <div className="w-px shrink-0 bg-[rgba(15,61,52,0.08)]" />
           <div className="flex min-w-0 flex-1 flex-col">
             {data.form.length === 0 ? (
               <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>
@@ -580,59 +621,6 @@ export default function PlayerDrawer({
               </>
             )}
           </div>
-          <div className="w-px shrink-0 bg-[rgba(15,61,52,0.08)]" />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className={KICKER}>PPG</p>
-              <p className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--color-text)]">
-                {data.ppg.toFixed(2)}
-              </p>
-            </div>
-            <PpgSparkline data={data.ppgTrend} />
-          </div>
-        </div>
-      </Card>
-
-      {data.lastPlayedDate ? (
-        <p className="mt-3 text-[11px] text-[var(--color-text-secondary)]">
-          Last played{" "}
-          <span className="font-semibold text-[var(--color-text)]">
-            {formatShortGameDate(data.lastPlayedDate)}
-          </span>
-        </p>
-      ) : null}
-
-      {/* Record */}
-      <SectionHeader
-        label="Record"
-        meta={`${data.gamesPlayed} GP`}
-        className="mt-4"
-      />
-      <Card>
-        <RecordBar w={data.record.w} d={data.record.d} l={data.record.l} />
-        <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
-          <Stat
-            value={winRate !== null ? `${Math.round(winRate * 100)}%` : "-"}
-            label="Win rate"
-          />
-          <Stat
-            value={
-              data.biggestWin
-                ? `${data.biggestWin.goalsFor}–${data.biggestWin.goalsAgainst}`
-                : "-"
-            }
-            label="Biggest win"
-            valueClass={data.biggestWin ? "text-[var(--color-success)]" : undefined}
-          />
-          <Stat
-            value={
-              data.heaviestDefeat
-                ? `${data.heaviestDefeat.goalsFor}–${data.heaviestDefeat.goalsAgainst}`
-                : "-"
-            }
-            label="Heaviest loss"
-            valueClass={data.heaviestDefeat ? "text-[var(--color-danger)]" : undefined}
-          />
         </div>
       </Card>
 
@@ -670,28 +658,6 @@ export default function PlayerDrawer({
           />
         </div>
       </Card>
-
-      {/* Team picks */}
-      <SectionHeader label="Team picks" className="mt-4" />
-      <div className="mt-1.5">
-        <TeamPicksBar darks={data.teamPicks.darks} whites={data.teamPicks.whites} />
-        {showTeamWinRates && (
-          <div className="mt-1.5 flex items-baseline justify-between text-[11px] text-[var(--color-text-secondary)]">
-            <span>
-              <span className="font-semibold text-[var(--color-text)]">
-                {Math.round(data.darkWinRate! * 100)}%
-              </span>{" "}
-              won
-            </span>
-            <span>
-              <span className="font-semibold text-[var(--color-text)]">
-                {Math.round(data.whitesWinRate! * 100)}%
-              </span>{" "}
-              won
-            </span>
-          </div>
-        )}
-      </div>
 
       {/* Best teammates + Toughest opponent, side by side */}
       {(data.bestTeammates.length > 0 || data.toughestOpponent) && (
@@ -757,6 +723,28 @@ export default function PlayerDrawer({
           </div>
         </div>
       )}
+
+      {/* Team picks */}
+      <SectionHeader label="Team picks" className="mt-7" />
+      <div className="mt-1.5">
+        <TeamPicksBar darks={data.teamPicks.darks} whites={data.teamPicks.whites} />
+        {showTeamWinRates && (
+          <div className="mt-1.5 flex items-baseline justify-between text-[11px] text-[var(--color-text-secondary)]">
+            <span>
+              <span className="font-semibold text-[var(--color-text)]">
+                {Math.round(data.darkWinRate! * 100)}%
+              </span>{" "}
+              won
+            </span>
+            <span>
+              <span className="font-semibold text-[var(--color-text)]">
+                {Math.round(data.whitesWinRate! * 100)}%
+              </span>{" "}
+              won
+            </span>
+          </div>
+        )}
+      </div>
 
       <div className="pb-3" />
 

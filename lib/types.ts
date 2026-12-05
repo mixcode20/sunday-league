@@ -46,6 +46,9 @@ export type GameweekPlayer = {
 export type LeagueStatRow = {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
+  avatarUrl?: string | null;
   archived: boolean;
   gp: number;
   gamesWithScore: number;
