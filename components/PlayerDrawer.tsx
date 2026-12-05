@@ -382,8 +382,8 @@ function PlayerDrawerPreview({ row }: { row: LeagueStatRow }) {
   );
 }
 
-// One neutral, softly bordered bar for games played; the W / D / L split sits
-// inside it as a stacked inner bar, so the total frames the breakdown.
+// One neutral, softly bordered bar for games played. Row one is the total;
+// row two, inside the same frame, is the W / D / L split in proportion.
 function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
   const total = w + d + l;
   if (total === 0) {
@@ -395,11 +395,14 @@ function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
     { count: l, label: `${l} L`, bg: "var(--color-danger)", text: "#ffffff" },
   ];
   return (
-    <div className="flex h-[32px] w-full items-center gap-2 rounded-[8px] border border-[rgba(15,61,52,0.12)] bg-[var(--off-white-green)] p-[3px] pl-2.5">
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-[var(--color-text)]">
-        {total} <span className="font-semibold text-[var(--color-text-secondary)]">GP</span>
-      </span>
-      <div className="flex h-full min-w-0 flex-1 overflow-hidden rounded-[5px]">
+    <div className="w-full rounded-[8px] border border-[rgba(15,61,52,0.12)] bg-[var(--off-white-green)] p-[3px]">
+      <p className="px-2 pb-1.5 pt-1 text-[11px] font-bold text-[var(--color-text)]">
+        {total}{" "}
+        <span className="font-semibold text-[var(--color-text-secondary)]">
+          {total === 1 ? "game played" : "games played"}
+        </span>
+      </p>
+      <div className="flex h-[26px] w-full overflow-hidden rounded-[5px]">
       {segments.map((segment) =>
         segment.count === 0 ? null : (
           <div

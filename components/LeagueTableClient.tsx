@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { OPEN_PLAYER_DRAWER_EVENT } from "@/lib/leagueLinks";
 import useSWR, { preload, useSWRConfig } from "swr";
@@ -95,7 +95,12 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   const [syncedLinkedPlayerId, setSyncedLinkedPlayerId] = useState(linkedPlayerId);
   // Bumped on every request to open a drawer, so the scroll runs even when
   // the same player is asked for twice.
-  const [scrollRequest, setScrollRequest] = useState<{ id: string; at: number } | null>(
+  // anchorTop: where the tapped row sat on screen at the moment of the tap.
+  const [scrollRequest, setScrollRequest] = useState<{
+    id: string;
+    at: number;
+    anchorTop?: number;
+  } | null>(
     linkedPlayerId ? { id: linkedPlayerId, at: 0 } : null
   );
 
@@ -118,6 +123,19 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
     return () => window.removeEventListener(OPEN_PLAYER_DRAWER_EVENT, onOpen);
   }, []);
 
+  // Opening a row closes whichever was open. If that one was above, everything
+  // below it shifts up by the old drawer's height, flinging the tapped row off
+  // the top of the screen before the glide drags it back down. Before the
+  // browser paints, scroll by exactly that shift so the tapped row stays
+  // under the finger; the glide then moves it up into place.
+  useLayoutEffect(() => {
+    if (scrollRequest?.anchorTop === undefined) return;
+    const row = document.getElementById(`league-row-${scrollRequest.id}`);
+    if (!row) return;
+    const shift = row.getBoundingClientRect().top - scrollRequest.anchorTop;
+    if (Math.abs(shift) > 1) window.scrollBy(0, shift);
+  }, [scrollRequest]);
+
   // Scroll the requested row to just below the sticky nav and table header.
   //
   // Hand-rolled rather than scrollTo({ behavior: "smooth" }): the drawer's
@@ -127,7 +145,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   // the target every frame, so it eases onto where the row actually is.
   useEffect(() => {
     if (!scrollRequest) return;
-    const SCROLL_MARGIN = 18;
+    const SCROLL_MARGIN = 15;
     // Plus 5% of the screen height, so an opened row sits a little lower than
     // flush under the sticky header.
     const EXTRA_OFFSET_RATIO = 0.05;
@@ -391,14 +409,19 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                       className={`cursor-pointer border-t ${isExpanded ? "border-[rgba(15,61,52,0.25)] bg-[var(--color-surface-highlight)]" : "border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)] hover:bg-[var(--color-surface-highlight)]"}`}
                       onPointerEnter={() => preloadPlayerStats(row.id)}
                       onTouchStart={() => preloadPlayerStats(row.id)}
-                      onClick={() => {
+                      onClick={(event) => {
                         if (isExpanded) {
                           setExpandedPlayerId(null);
                           return;
                         }
                         // Same open-and-glide as "See my game stats".
+                        const anchorTop = event.currentTarget.getBoundingClientRect().top;
                         setExpandedPlayerId(row.id);
-                        setScrollRequest((prev) => ({ id: row.id, at: (prev?.at ?? 0) + 1 }));
+                        setScrollRequest((prev) => ({
+                          id: row.id,
+                          at: (prev?.at ?? 0) + 1,
+                          anchorTop,
+                        }));
                       }}
                     >
                       <td className="px-2 py-2.5 align-middle text-center text-[10px] font-medium text-[var(--color-text-secondary)] opacity-50">
