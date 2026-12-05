@@ -90,6 +90,9 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   useEffect(() => {
     if (!scrollRequest) return;
     const SCROLL_MARGIN = 30;
+    // Stop a further 5% of the screen short, so the open drawer sits a touch
+    // lower with breathing room under the sticky header.
+    const EXTRA_OFFSET_RATIO = 0.05;
     const DURATION_MS = 550;
     const START_DELAY_MS = 120;
 
@@ -106,7 +109,12 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
         69 + (thead?.getBoundingClientRect().height ?? 0)
       );
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      const top = row.getBoundingClientRect().top + window.scrollY - covered - SCROLL_MARGIN;
+      const top =
+        row.getBoundingClientRect().top +
+        window.scrollY -
+        covered -
+        SCROLL_MARGIN -
+        window.innerHeight * EXTRA_OFFSET_RATIO;
       return Math.max(0, Math.min(top, max));
     };
 
@@ -345,7 +353,15 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                       className={`cursor-pointer border-t ${isExpanded ? "border-[rgba(15,61,52,0.25)] bg-[var(--color-surface-highlight)]" : "border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)] hover:bg-[var(--color-surface-highlight)]"}`}
                       onPointerEnter={() => preloadPlayerStats(row.id)}
                       onTouchStart={() => preloadPlayerStats(row.id)}
-                      onClick={() => setExpandedPlayerId(isExpanded ? null : row.id)}
+                      onClick={() => {
+                        if (isExpanded) {
+                          setExpandedPlayerId(null);
+                          return;
+                        }
+                        // Same open-and-glide as "See my game stats".
+                        setExpandedPlayerId(row.id);
+                        setScrollRequest((prev) => ({ id: row.id, at: (prev?.at ?? 0) + 1 }));
+                      }}
                     >
                       <td className="px-2 py-2.5 align-middle text-center text-[10px] font-medium text-[var(--color-text-secondary)] opacity-50">
                         {index + 1}

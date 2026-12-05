@@ -619,7 +619,7 @@ export default function JoinSlots({
   // nobody can put someone else down. The first tap signs them in.
   const joinAsMe = async (slotIndex: number) => {
     const signedIn: MePlayer | null =
-      me ?? (await requirePlayer("Verify your number to grab a spot."));
+      me ?? (await requirePlayer("Sign in to grab a spot."));
     if (!signedIn) return;
     const existing = liveEntries.find((entry) => entry.player_id === signedIn.id);
     if (existing) {

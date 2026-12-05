@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import useSWR, { useSWRConfig } from "swr";
 import Modal from "@/components/Modal";
 import PlayerAvatar from "@/components/PlayerAvatar";
+import SelfieCamera from "@/components/SelfieCamera";
 import { prepareAvatar } from "@/lib/avatarImage";
 import {
   DEFAULT_COUNTRY_CODE,
@@ -24,7 +25,14 @@ export type SheetMode = "sign-in" | "account";
 // "enter your phone number".
 type Step = "pick" | "create" | "phone" | "code" | "photo" | "account" | "delete";
 
-type ListedPlayer = { id: string; first_name: string; last_name: string; claimed: boolean };
+type ListedPlayer = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  games_played: number;
+  last_game_date: string | null;
+  claimed: boolean;
+};
 
 type Intent =
   | { playerId: string; name: string }
@@ -66,9 +74,8 @@ const lastPlayedLabel = (stats: PlayerStats | undefined) => {
   if (!stats.lastPlayedDate) return "No games played yet";
   const since = getWeeksSince(stats.lastPlayedDate);
   if (!since) return null;
-  if (since.weeks === 0) return "Played this week";
-  if (since.weeks === 1) return "Last played last week";
-  return `Last played ${since.weeks} weeks ago`;
+  if (since.weeks <= 1) return "Played last week";
+  return `Played ${since.weeks} weeks ago`;
 };
 
 export default function PlayerAuthSheet({
@@ -97,6 +104,8 @@ export default function PlayerAuthSheet({
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [photoFromAccount, setPhotoFromAccount] = useState(false);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [photoSource, setPhotoSource] = useState<"camera" | "library">("camera");
   const [deleteCodeSent, setDeleteCodeSent] = useState(false);
   const [deleteCode, setDeleteCode] = useState("");
   const selfieInputRef = useRef<HTMLInputElement | null>(null);
@@ -251,6 +260,7 @@ export default function PlayerAuthSheet({
       if (photoPreview) URL.revokeObjectURL(photoPreview);
       setPhotoBlob(blob);
       setPhotoPreview(URL.createObjectURL(blob));
+      setPhotoSource("library");
       if (step === "account") {
         setPhotoMenuOpen(false);
         setPhotoFromAccount(true);
@@ -265,6 +275,7 @@ export default function PlayerAuthSheet({
     if (photoPreview) URL.revokeObjectURL(photoPreview);
     setPhotoBlob(null);
     setPhotoPreview(null);
+    setCameraOpen(false);
     setNotice("");
     if (photoFromAccount) {
       setPhotoFromAccount(false);
@@ -376,7 +387,9 @@ export default function PlayerAuthSheet({
           : step === "code"
             ? "Enter your code"
             : step === "photo"
-              ? "Add a photo"
+              ? photoFromAccount
+                ? "Update your photo"
+                : `Add your photo${player ? `, ${player.first_name}` : ""}`
               : step === "delete"
                 ? "Delete your profile?"
                 : "Your profile";
@@ -445,18 +458,17 @@ export default function PlayerAuthSheet({
                       setSelectedId(candidate.id);
                       setNotice("");
                     }}
-                    className={`mb-2 flex w-full items-center gap-3 rounded-[8px] border px-4 py-3 text-left text-sm font-semibold transition ${
+                    aria-pressed={selectedId === candidate.id}
+                    className={`mb-2 flex w-full items-center gap-3 rounded-[8px] border border-[var(--color-border)] px-4 py-3 text-left text-sm font-semibold transition-colors ${
                       selectedId === candidate.id
-                        ? "border-[var(--color-primary)] bg-[var(--color-surface-highlight)] ring-2 ring-[var(--color-primary)]"
-                        : "border-[var(--color-border)] bg-[var(--off-white-green)]"
+                        ? "bg-[rgba(31,122,99,0.2)] text-[var(--color-primary-dark)]"
+                        : "bg-[var(--off-white-green)] text-[var(--color-text)] hover:bg-[rgba(31,122,99,0.06)]"
                     }`}
                   >
                     <span className="min-w-0 flex-1 truncate">{formatPlayerName(candidate)}</span>
-                    {candidate.claimed ? (
-                      <span className="shrink-0 text-[11px] font-medium text-[var(--color-text-secondary)]">
-                        Verified
-                      </span>
-                    ) : null}
+                    <span className="shrink-0 text-[11px] font-medium text-[var(--color-text-secondary)]">
+                      {candidate.games_played} game{candidate.games_played === 1 ? "" : "s"}
+                    </span>
                   </button>
                 ))
               )}
@@ -477,7 +489,7 @@ export default function PlayerAuthSheet({
                 goTo("create");
               }}
             >
-              I&apos;m not on the list
+              Add me to the list
             </button>
           </div>
         ) : null}
@@ -659,73 +671,122 @@ export default function PlayerAuthSheet({
         ) : null}
 
         {step === "photo" ? (
-          <div>
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              Optional. Shows next to your name on the sheet.
-            </p>
-            <div className="mt-4 flex justify-center">
+          cameraOpen ? (
+            <SelfieCamera
+              firstName={player?.first_name}
+              onCapture={(blob) => {
+                if (photoPreview) URL.revokeObjectURL(photoPreview);
+                setPhotoBlob(blob);
+                setPhotoPreview(URL.createObjectURL(blob));
+                setPhotoSource("camera");
+                setCameraOpen(false);
+              }}
+              onCancel={() => setCameraOpen(false)}
+              onFallback={() => {
+                setCameraOpen(false);
+                selfieInputRef.current?.click();
+              }}
+            />
+          ) : (
+            <div className="text-center">
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                {photoPreview
+                  ? `Looking good${player ? `, ${player.first_name}` : ""}. Happy with this one?`
+                  : "So everyone can spot you on the team sheet."}
+              </p>
+
+              <div className="mt-5 flex justify-center">
+                <div
+                  className={`rounded-full p-1 ${
+                    photoPreview
+                      ? "bg-[var(--color-rank-gold)]"
+                      : "border-2 border-dashed border-[rgba(15,61,52,0.2)]"
+                  }`}
+                >
+                  {photoPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- local blob preview
+                    <img src={photoPreview} alt="" className="h-32 w-32 rounded-full object-cover" />
+                  ) : (
+                    <PlayerAvatar player={player} className="h-32 w-32 text-3xl" />
+                  )}
+                </div>
+              </div>
+
               {photoPreview ? (
-                // eslint-disable-next-line @next/next/no-img-element -- local blob preview
-                <img src={photoPreview} alt="" className="h-28 w-28 rounded-full object-cover" />
+                <>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-primary mt-6 w-full"
+                    onClick={() => void savePhoto()}
+                    disabled={busy || !photoBlob}
+                  >
+                    {busy ? "Saving..." : "Use this photo"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-secondary mt-2 w-full"
+                    onClick={() =>
+                      photoSource === "camera"
+                        ? setCameraOpen(true)
+                        : libraryInputRef.current?.click()
+                    }
+                    disabled={busy}
+                  >
+                    {photoSource === "camera" ? "Retake" : "Choose another"}
+                  </button>
+                </>
               ) : (
-                <PlayerAvatar player={player} className="h-28 w-28 text-2xl" />
+                <>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-primary mt-6 w-full"
+                    onClick={() => setCameraOpen(true)}
+                    disabled={busy}
+                  >
+                    Take a selfie
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-secondary mt-2 w-full"
+                    onClick={() => libraryInputRef.current?.click()}
+                    disabled={busy}
+                  >
+                    Choose from library
+                  </button>
+                </>
               )}
-            </div>
-            <div className={`mt-4 grid grid-cols-2 gap-2 ${photoFromAccount ? "hidden" : ""}`}>
+
               <button
                 type="button"
-                className="ui-btn ui-btn-secondary"
-                onClick={() => selfieInputRef.current?.click()}
+                className="mt-4 w-full text-center text-xs font-semibold text-[var(--color-text-secondary)]"
+                onClick={() => leavePhotoStep(me)}
                 disabled={busy}
               >
-                Take selfie
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                onClick={() => libraryInputRef.current?.click()}
-                disabled={busy}
-              >
-                Upload photo
+                {photoFromAccount ? "Cancel" : player?.avatar_url ? "Keep my current photo" : "Skip for now"}
               </button>
             </div>
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary mt-2 w-full"
-              onClick={() => void savePhoto()}
-              disabled={busy || !photoBlob}
-            >
-              {busy ? "Saving..." : "Save photo"}
-            </button>
-            <button
-              type="button"
-              className="mt-3 w-full text-center text-xs font-semibold text-[var(--color-text-secondary)]"
-              onClick={() => leavePhotoStep(me)}
-              disabled={busy}
-            >
-              {photoFromAccount ? "Cancel" : player?.avatar_url ? "Continue" : "Skip for now"}
-            </button>
-          </div>
+          )
         ) : null}
 
         {step === "account" && player ? (
           <div>
             <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                <PlayerAvatar player={player} className="h-14 w-14 text-base" />
-                <button
-                  type="button"
-                  onClick={() => setPhotoMenuOpen((open) => !open)}
-                  className="absolute -bottom-0.5 -right-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/90 text-[var(--color-text-secondary)] opacity-70 transition hover:opacity-100"
-                  aria-label={player.avatar_url ? "Change photo" : "Add photo"}
-                  aria-expanded={photoMenuOpen}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-2.5 w-2.5" aria-hidden="true">
+              {/* The whole avatar is the edit control; the badge just says so. */}
+              <button
+                type="button"
+                onClick={() => setPhotoMenuOpen((open) => !open)}
+                className="group relative shrink-0 rounded-full"
+                aria-label={player.avatar_url ? "Change photo" : "Add photo"}
+                aria-expanded={photoMenuOpen}
+              >
+                <PlayerAvatar player={player} className="h-16 w-16 text-lg" />
+                <span className="absolute -bottom-1 -right-1 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[var(--color-primary-dark)] text-white shadow-[0_2px_6px_rgba(15,61,52,0.25)] transition group-active:scale-95">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                     <path d="M12 20h9" />
                     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                   </svg>
-                </button>
-              </div>
+                </span>
+              </button>
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold text-[var(--color-text)]">
                   {formatPlayerName(player)}
@@ -735,27 +796,32 @@ export default function PlayerAuthSheet({
             </div>
 
             {photoMenuOpen ? (
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold">
+              <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
                 <button
                   type="button"
-                  className="text-[var(--color-primary-dark)]"
-                  onClick={() => selfieInputRef.current?.click()}
+                  className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-[var(--color-primary-dark)]"
+                  onClick={() => {
+                    setPhotoMenuOpen(false);
+                    setPhotoFromAccount(true);
+                    setCameraOpen(true);
+                    goTo("photo");
+                  }}
                   disabled={busy}
                 >
-                  Take selfie
+                  Take a selfie
                 </button>
                 <button
                   type="button"
-                  className="text-[var(--color-primary-dark)]"
+                  className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-[var(--color-primary-dark)]"
                   onClick={() => libraryInputRef.current?.click()}
                   disabled={busy}
                 >
-                  Choose photo
+                  Choose from library
                 </button>
                 {player.avatar_url ? (
                   <button
                     type="button"
-                    className="text-[var(--color-danger)]"
+                    className="rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-[var(--color-danger)]"
                     onClick={() => {
                       setPhotoMenuOpen(false);
                       void removePhoto();
@@ -768,11 +834,11 @@ export default function PlayerAuthSheet({
               </div>
             ) : null}
 
-            <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--off-white-green)] px-4 py-3 text-sm">
+            <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--off-white-green)] px-4 py-3 text-center text-sm">
               {stats ? (
                 <p className="text-[var(--color-text)]">{lastPlayedLabel(stats)}</p>
               ) : (
-                <div className="ui-skeleton h-4 w-40" />
+                <div className="ui-skeleton mx-auto h-4 w-40" />
               )}
               {stats && stats.gamesPlayed > 0 ? (
                 <Link
@@ -795,7 +861,7 @@ export default function PlayerAuthSheet({
             <div className="mt-5 flex items-center justify-center gap-4 text-xs font-semibold">
               <button
                 type="button"
-                className="text-[var(--color-text-secondary)]"
+                className="rounded-full border border-[var(--color-border)] px-4 py-1.5 text-[var(--color-text-secondary)] underline underline-offset-2 hover:text-[var(--color-text)]"
                 onClick={() => void signOut()}
                 disabled={busy}
               >

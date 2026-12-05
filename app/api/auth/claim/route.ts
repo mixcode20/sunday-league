@@ -10,7 +10,7 @@ import { attachPlayerToSession, getSession } from "@/lib/auth/session";
 export async function POST(request: Request) {
   const session = await getSession();
   if (!session) {
-    return NextResponse.json({ error: "Verify your phone number first." }, { status: 401 });
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
   if (session.player) {
     return NextResponse.json(

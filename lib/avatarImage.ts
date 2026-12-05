@@ -4,7 +4,7 @@
 
 const OUTPUT_SIZE = 256;
 
-const loadImage = (file: File) =>
+const loadImage = (file: Blob) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const image = new Image();
@@ -22,9 +22,15 @@ const loadImage = (file: File) =>
 const toBlob = (canvas: HTMLCanvasElement, type: string, quality: number) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
 
-export const prepareAvatar = async (file: File): Promise<Blob> => {
-  const image = await loadImage(file);
-  const side = Math.min(image.naturalWidth, image.naturalHeight);
+// Centre-crops a square out of the source and encodes it small.
+// `mirror` flips it horizontally, so a selfie saves the way it looked live.
+const encodeSquare = async (
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  mirror = false
+): Promise<Blob> => {
+  const side = Math.min(width, height);
   if (!side) throw new Error("Could not read that image.");
 
   const canvas = document.createElement("canvas");
@@ -33,11 +39,22 @@ export const prepareAvatar = async (file: File): Promise<Blob> => {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not process that image.");
 
-  // Centre crop to a square.
-  const sx = (image.naturalWidth - side) / 2;
-  const sy = (image.naturalHeight - side) / 2;
+  if (mirror) {
+    context.translate(OUTPUT_SIZE, 0);
+    context.scale(-1, 1);
+  }
   context.imageSmoothingQuality = "high";
-  context.drawImage(image, sx, sy, side, side, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+  context.drawImage(
+    source,
+    (width - side) / 2,
+    (height - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    OUTPUT_SIZE,
+    OUTPUT_SIZE
+  );
 
   // Older Safari cannot encode WebP and silently returns PNG; use JPEG there.
   const webp = await toBlob(canvas, "image/webp", 0.85);
@@ -46,3 +63,12 @@ export const prepareAvatar = async (file: File): Promise<Blob> => {
   if (!jpeg) throw new Error("Could not process that image.");
   return jpeg;
 };
+
+export const prepareAvatar = async (file: Blob): Promise<Blob> => {
+  const image = await loadImage(file);
+  return encodeSquare(image, image.naturalWidth, image.naturalHeight);
+};
+
+// A frame from the in-app selfie camera.
+export const captureAvatarFromVideo = (video: HTMLVideoElement) =>
+  encodeSquare(video, video.videoWidth, video.videoHeight, true);

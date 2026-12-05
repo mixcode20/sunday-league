@@ -159,7 +159,7 @@ export async function POST(
   const session = await getSession();
   if (!session?.player) {
     return NextResponse.json(
-      { code: "auth_required", error: "Verify your phone number to vote." },
+      { code: "auth_required", error: "Sign in to vote." },
       { status: 401 }
     );
   }

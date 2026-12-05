@@ -11,7 +11,7 @@ const requirePlayer = async () => {
   const session = await getSession();
   if (!session?.player) {
     return {
-      response: NextResponse.json({ error: "Verify your phone number first." }, { status: 401 }),
+      response: NextResponse.json({ error: "Sign in first." }, { status: 401 }),
     };
   }
   return { player: session.player };

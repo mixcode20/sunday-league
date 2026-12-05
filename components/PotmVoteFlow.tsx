@@ -715,17 +715,17 @@ export default function PotmVoteFlow({
           ) : (
             <>
               <h1 className="mt-3 text-xl font-bold tracking-[-0.02em] text-[var(--color-text)]">
-                Verify to vote
+                Sign in to vote
               </h1>
               <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
-                One quick text and your vote counts as you. Voting stays anonymous.
+                Pick your name and sign in so your vote counts as you. Voting stays anonymous.
               </p>
               <button
                 type="button"
-                onClick={() => void requirePlayer("Verify your number to vote.")}
+                onClick={() => void requirePlayer("Sign in to vote.")}
                 className="ui-btn ui-btn-primary mt-4 w-full"
               >
-                Verify my number
+                Sign in to vote
               </button>
             </>
           )}

@@ -18,8 +18,8 @@ const authRequired = () =>
     {
       ok: false,
       code: AUTH_REQUIRED_CODE,
-      error: "Verify your phone number to do that.",
-      message: "Verify your phone number to do that.",
+      error: "Sign in to do that.",
+      message: "Sign in to do that.",
     },
     { status: 401 }
   );
