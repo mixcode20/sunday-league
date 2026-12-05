@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import useSWR, { preload } from "swr";
 import TeamsReadOnly from "@/components/TeamsReadOnly";
-import type { Gameweek, ResultsOverview } from "@/lib/types";
+import MatchPreview from "@/components/MatchPreview";
+import { buildPostMatchReport, type PostMatchReport } from "@/lib/postMatchReport";
+import type { Gameweek, MatchPrediction, ResultsOverview, Winner } from "@/lib/types";
 import { formatGameweekDate, getGameweekWinner } from "@/lib/utils";
 import { fetcher, debugPerfEnabled } from "@/lib/swr";
 
@@ -64,6 +66,77 @@ const buildSummary = (gameweek: Gameweek) => {
     winner,
   };
 };
+
+// What the model said before kick-off, from games before this one only,
+// shown under the organiser's result with whether the call held up.
+function PreMatchPrediction({
+  gameweekId,
+  winner,
+  darksScore,
+  whitesScore,
+}: {
+  gameweekId: string;
+  winner: Winner | null;
+  darksScore: number | null;
+  whitesScore: number | null;
+}) {
+  const { data } = useSWR<{ prediction: MatchPrediction | null }>(
+    `/api/gameweeks/${gameweekId}/prediction`,
+    fetcher,
+    { revalidateOnFocus: false }
+  );
+  // Guard against a previous gameweek's call showing while this one loads.
+  const prediction = data?.prediction;
+  if (!prediction || prediction.gameweekId !== gameweekId) return null;
+  const report = buildPostMatchReport(prediction, { darksScore, whitesScore, winner });
+  return (
+    <>
+      <div className="border-t border-[rgba(31,122,99,0.1)] px-4 pb-6 pt-5 sm:px-6">
+        <p className="ui-kicker">Pre-match prediction</p>
+        <div className="mt-3">
+          <MatchPreview prediction={prediction} winner={winner} primaryOnly />
+        </div>
+      </div>
+      {report ? <PostMatchReportCard report={report} /> : null}
+    </>
+  );
+}
+
+// Responds to the pre-match call and each "thing to watch" with how it went.
+function PostMatchReportCard({ report }: { report: PostMatchReport }) {
+  return (
+    <div className="border-t border-[rgba(31,122,99,0.1)] px-4 pb-6 pt-5 sm:px-6">
+      <p className="ui-kicker">Post-match report</p>
+      <p className="mt-2 text-[15px] font-semibold leading-snug text-[var(--color-text)]">
+        {report.headline}
+      </p>
+      {report.lines.length > 0 ? (
+        <ul className="mt-3 space-y-2">
+          {report.lines.map((line) => (
+            <li key={line.text} className="flex gap-2.5 text-[13px] leading-snug">
+              <span
+                className={`mt-[3px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
+                  line.tone === "good"
+                    ? "bg-[var(--color-success)]"
+                    : line.tone === "bad"
+                      ? "bg-[var(--color-danger)]"
+                      : "bg-[var(--color-text-secondary)]"
+                }`}
+                aria-hidden="true"
+              >
+                {line.tone === "good" ? "✓" : line.tone === "bad" ? "✕" : "–"}
+              </span>
+              <span className="text-[var(--color-text)]">{line.text}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-3 text-[11px] italic text-[var(--color-text-secondary)]">
+        Checked against the pre-match things to watch.
+      </p>
+    </div>
+  );
+}
 
 export default function ResultsPageClient({
   fallback,
@@ -242,6 +315,13 @@ export default function ResultsPageClient({
       <div className="bg-[rgba(31,122,99,0.05)] pb-5 pt-[10px] sm:pb-6 sm:pt-[14px]">
         <TeamsReadOnly entries={normalized} winner={summary.winner} showCounts={false} />
       </div>
+
+      <PreMatchPrediction
+        gameweekId={currentGameweek.id}
+        winner={summary.winner}
+        darksScore={currentGameweek.darks_score}
+        whitesScore={currentGameweek.whites_score}
+      />
     </section>
   );
 }

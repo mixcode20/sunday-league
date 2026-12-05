@@ -242,6 +242,9 @@ function GameweekDetail({ entry }: { entry: PlayerFormEntry }) {
   );
 }
 
+// Roughly how many 25px form tiles fit across the drawer before it scrolls.
+const FORM_TILES_VISIBLE = 10;
+
 const KICKER = "text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]";
 
 function SectionHeader({
@@ -270,6 +273,20 @@ function Card({ children }: { children: React.ReactNode }) {
     <div className="mt-1.5 rounded-[8px] border border-[rgba(31,122,99,0.14)] bg-white p-3">
       {children}
     </div>
+  );
+}
+
+function RankBadge({ badge, badgeClass, badgeStyle }: BadgeProps) {
+  if (!badge) return null;
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[8px] font-bold uppercase tracking-[0.08em] ${
+        badgeClass ?? "bg-[rgba(31,122,99,0.12)] text-[var(--color-text)]"
+      }`}
+      style={badgeStyle}
+    >
+      {badge}
+    </span>
   );
 }
 
@@ -307,16 +324,7 @@ function Stat({
         >
           {value}
         </p>
-        {badge ? (
-          <span
-            className={`inline-flex shrink-0 items-center rounded-full px-2 py-[2px] text-[8px] font-bold uppercase tracking-[0.08em] ${
-              badgeClass ?? "bg-[rgba(31,122,99,0.12)] text-[var(--color-text)]"
-            }`}
-            style={badgeStyle}
-          >
-            {badge}
-          </span>
-        ) : null}
+        <RankBadge badge={badge} badgeClass={badgeClass} badgeStyle={badgeStyle} />
       </div>
       <p
         className={
@@ -336,7 +344,7 @@ function Stat({
 // the parts that genuinely need the stats request stay as placeholders.
 // Deliberately reuses SectionHeader / Card / RecordBar / Stat so it cannot
 // drift visually from the loaded state below.
-function PlayerDrawerPreview({ row }: { row: LeagueStatRow }) {
+function PlayerDrawerPreview({ row, ppgRank }: { row: LeagueStatRow; ppgRank?: number }) {
   return (
     <>
       {/* No "Record" label: the games-played bar heads the drawer. */}
@@ -354,28 +362,27 @@ function PlayerDrawerPreview({ row }: { row: LeagueStatRow }) {
 
       <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
       <Card>
-        <div className="flex items-stretch gap-3">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className={KICKER}>PPG</p>
-              <p className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+        <div className="flex gap-1">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]"
+              style={{ width: 25, height: 38 }}
+            />
+          ))}
+        </div>
+        <div className="my-3 h-px bg-[rgba(15,61,52,0.08)]" />
+        <div className="flex items-center gap-4">
+          <div className="shrink-0">
+            <p className={KICKER}>Points per game</p>
+            <div className="mt-1 flex items-center gap-2">
+              <p className="text-[20px] font-semibold leading-none tracking-[-0.03em] text-[var(--color-text)]">
                 {row.ppg.toFixed(2)}
               </p>
-            </div>
-            <div className="mt-2 h-8 animate-pulse rounded bg-[rgba(15,61,52,0.08)]" />
-          </div>
-          <div className="w-px shrink-0 bg-[rgba(15,61,52,0.08)]" />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex gap-1">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]"
-                  style={{ width: 25, height: 38 }}
-                />
-              ))}
+              <RankBadge {...wordRankBadge(ppgRank)} />
             </div>
           </div>
+          <div className="h-11 min-w-0 flex-1 animate-pulse rounded bg-[rgba(15,61,52,0.08)]" />
         </div>
       </Card>
     </>
@@ -439,11 +446,11 @@ type BadgeProps = {
   badgeStyle?: React.CSSProperties;
 };
 
-/** BEST / 2ND / 3RD at the top, WORST at the bottom, plain "#12" in between. */
+/** 1ST / 2ND / 3RD at the top, WORST at the bottom, plain "#12" in between. */
 const wordRankBadge = (rank?: number, isWorst?: boolean): BadgeProps => {
   if (rank && rank <= 3) {
     return {
-      badge: rank === 1 ? "BEST" : rank === 2 ? "2ND" : "3RD",
+      badge: rank === 1 ? "1ST" : rank === 2 ? "2ND" : "3RD",
       badgeClass: "text-white",
       badgeStyle: { background: RANK_BG[rank as 1 | 2 | 3] },
     };
@@ -458,6 +465,7 @@ const wordRankBadge = (rank?: number, isWorst?: boolean): BadgeProps => {
 export default function PlayerDrawer({
   playerId,
   row,
+  ppgRank,
   avgGoalsRank,
   isWorstAttacker = false,
   avgConcededRank,
@@ -466,6 +474,7 @@ export default function PlayerDrawer({
 }: {
   playerId: string;
   row?: LeagueStatRow;
+  ppgRank?: number;
   avgGoalsRank?: number;
   isWorstAttacker?: boolean;
   avgConcededRank?: number;
@@ -500,7 +509,7 @@ export default function PlayerDrawer({
 
   if (isLoading || !data) {
     // Paint what the league row already knows; the rest streams in behind it.
-    if (row) return <PlayerDrawerPreview row={row} />;
+    if (row) return <PlayerDrawerPreview row={row} ppgRank={ppgRank} />;
     return (
       <div className="space-y-3">
         <div className="flex gap-3">
@@ -567,62 +576,61 @@ export default function PlayerDrawer({
         </div>
       </Card>
 
-      {/* Form + PPG */}
-      <SectionHeader
-        label="Form"
-        meta="oldest → latest"
-        className="mt-4"
-      />
+      {/* Form, then points per game, as two rows of one card */}
+      <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
       <Card>
-        <div className="flex items-stretch gap-3">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className={KICKER}>PPG</p>
-              <p className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+        {data.form.length === 0 ? (
+          <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>
+        ) : (
+          <>
+            <div
+              ref={formScrollRef}
+              onScroll={handleFormScroll}
+              className="flex gap-1 overflow-x-auto [&::-webkit-scrollbar]:hidden"
+              style={{ scrollbarWidth: "none" }}
+            >
+              {data.form
+                .map((entry, i) => ({ entry, i }))
+                .reverse()
+                .map(({ entry, i }) => (
+                  <FormTile
+                    key={i}
+                    result={entry.result}
+                    team={entry.team}
+                    onClick={() => setSelectedIndex(i)}
+                  />
+                ))}
+            </div>
+            {data.form.length > FORM_TILES_VISIBLE && (
+              <div className="pt-2">
+                <div className="h-[2px] w-full overflow-hidden rounded-full bg-[rgba(15,61,52,0.08)]">
+                  <div
+                    className="h-full w-2/5 rounded-full bg-[rgba(15,61,52,0.2)]"
+                    style={{
+                      transform: `translateX(${scrollRatio * 150}%)`,
+                      transition: "transform 60ms linear",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="my-3 h-px bg-[rgba(15,61,52,0.08)]" />
+
+        <div className="flex items-center gap-4">
+          <div className="shrink-0">
+            <p className={KICKER}>Points per game</p>
+            <div className="mt-1 flex items-center gap-2">
+              <p className="text-[20px] font-semibold leading-none tracking-[-0.03em] text-[var(--color-text)]">
                 {data.ppg.toFixed(2)}
               </p>
+              <RankBadge {...wordRankBadge(ppgRank)} />
             </div>
-            <PpgSparkline data={data.ppgTrend} />
           </div>
-          <div className="w-px shrink-0 bg-[rgba(15,61,52,0.08)]" />
-          <div className="flex min-w-0 flex-1 flex-col">
-            {data.form.length === 0 ? (
-              <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>
-            ) : (
-              <>
-                <div
-                  ref={formScrollRef}
-                  onScroll={handleFormScroll}
-                  className="flex gap-1 overflow-x-auto [&::-webkit-scrollbar]:hidden"
-                  style={{ scrollbarWidth: "none" }}
-                >
-                  {data.form
-                    .map((entry, i) => ({ entry, i }))
-                    .reverse()
-                    .map(({ entry, i }) => (
-                      <FormTile
-                        key={i}
-                        result={entry.result}
-                        team={entry.team}
-                        onClick={() => setSelectedIndex(i)}
-                      />
-                    ))}
-                </div>
-                {data.form.length > 5 && (
-                  <div className="mt-auto pt-2">
-                    <div className="h-[2px] w-full overflow-hidden rounded-full bg-[rgba(15,61,52,0.08)]">
-                      <div
-                        className="h-full w-2/5 rounded-full bg-[rgba(15,61,52,0.2)]"
-                        style={{
-                          transform: `translateX(${scrollRatio * 150}%)`,
-                          transition: "transform 60ms linear",
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
+          <div className="h-11 min-w-0 flex-1">
+            <PpgSparkline data={data.ppgTrend} />
           </div>
         </div>
       </Card>
@@ -632,14 +640,14 @@ export default function PlayerDrawer({
       <Card>
         <div className="grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
           <Stat
-            topLabel="For"
+            topLabel="Scored"
             value={String(data.avgGoalsPerGame)}
             label="Attack"
             labelTone="caption"
             {...wordRankBadge(avgGoalsRank, isWorstAttacker)}
           />
           <Stat
-            topLabel="Against"
+            topLabel="Conceded"
             value={String(data.avgConcededPerGame)}
             label="Defence"
             labelTone="caption"

@@ -367,3 +367,22 @@
     animation: none;
   }
 }
+
+/* League drawer opening: grows from nothing. Closing uses a transition on
+   the same properties (see LeagueTableClient). */
+@keyframes ui-drawer-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-[ui-drawer-open"] {
+    animation: none;
+  }
+}

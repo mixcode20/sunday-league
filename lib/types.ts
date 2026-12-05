@@ -209,3 +209,50 @@ export type MeResponse = {
   verified: boolean;
   player: MePlayer | null;
 };
+
+// Pre-match prediction for a gameweek (lib/prediction.ts).
+export type TeamSide = "darks" | "whites";
+
+export type PredictionDuo = { a: string; b: string; w: number; d: number; l: number };
+
+export type TeamChemistry = {
+  pairs: number;
+  newPairs: number;
+  pairGames: number;
+  pairWinRate: number | null;
+  bestDuo: PredictionDuo | null;
+  shakiestDuo: PredictionDuo | null;
+};
+
+export type PredictionOdds = { decimal: number; fractional: string };
+
+export type MatchPrediction = {
+  gameweekId: string;
+  basedOnGames: number;
+  /** Past games re-predicted without themselves: how often the call was right. */
+  backtest: { correct: number; total: number };
+  /** Calibrated chances, summing to 1. */
+  chances: { darks: number; whites: number; draw: number };
+  odds: { darks: PredictionOdds; whites: PredictionOdds; draw: PredictionOdds };
+  /** What the raw ratings say before calibration; null team = level. */
+  onPaper: { team: TeamSide | null; goals: number };
+  verdict: "too_close" | "slight_edge" | "favoured";
+  favourite: TeamSide | null;
+  chemistry: Record<TeamSide, TeamChemistry>;
+  /** Standout combinations to watch (lib/predictionInsights.ts). */
+  insights: MatchInsight[];
+};
+
+export type MatchInsight = {
+  kind: "attack" | "defence" | "trio" | "rivalry" | "watch";
+  team: TeamSide | "both";
+  title: string;
+  detail: string;
+  /** What to check after the game, for the post-match report. */
+  check: InsightCheck;
+};
+
+export type InsightCheck =
+  | { kind: "scored_above"; team: TeamSide; baseline: number }
+  | { kind: "conceded_below"; team: TeamSide; baseline: number }
+  | { kind: "win"; team: TeamSide };

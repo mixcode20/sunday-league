@@ -46,27 +46,49 @@ const compareNumeric = (
   direction: LeagueSortDirection
 ) => (direction === "desc" ? b - a : a - b);
 
+function PlusIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
 // "Last played Sun 29 Nov" over the stat columns of an open row. Reads the
 // same cached stats request the drawer makes, so it costs nothing extra.
-// The GP column is 11% of the table and the five stat columns 60%, so GP
-// takes 11/60 of the pill to stay centred under its own header.
-const GP_SHARE_OF_STATS = `${(11 / 60) * 100}%`;
+// Open and close both take this long; the close keeps the drawer mounted
+// until it finishes.
+const DRAWER_ANIMATION_MS = 260;
+
+// The GP column is 11% of the table and the five stat columns 58%, so GP
+// takes 11/58 of the pill to stay centred under its own header.
+const GP_SHARE_OF_STATS = `${(11 / 58) * 100}%`;
 
 function LastPlayedOverlay({ playerId, gp }: { playerId: string; gp: number }) {
   const { data } = useSWR<PlayerStats>(`/api/players/${playerId}/stats`, fetcher);
   return (
-    <div className="flex min-h-8 items-center whitespace-nowrap rounded-full bg-[rgba(15,61,52,0.06)] text-[11px] text-[var(--color-text-secondary)] animate-[ui-fade-in_200ms_ease-out]">
+    <div className="mr-2 flex min-h-8 items-center whitespace-nowrap rounded-full bg-[rgba(15,61,52,0.06)] text-[11px] text-[var(--color-text-secondary)] animate-[ui-fade-in_200ms_ease-out]">
       <span
         className="shrink-0 text-center text-xs text-[var(--color-text-secondary)]"
         style={{ width: GP_SHARE_OF_STATS }}
       >
         {gp}
       </span>
-      <span className="flex min-w-0 flex-1 items-center justify-end gap-1 pr-2.5">
+      <span className="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden px-1.5">
       {data ? (
         data.lastPlayedDate ? (
           <>
-            Last played
+            {/* "Last played" where it fits; just "Played" on narrow phones. */}
+            <span className="hidden min-[380px]:inline">Last played</span>
+            <span className="min-[380px]:hidden">Played</span>
             <span className="font-semibold text-[var(--color-text)]">
               {formatShortGameDate(data.lastPlayedDate)}
             </span>
@@ -93,6 +115,17 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   const linkedPlayerId = useSearchParams().get("player");
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(linkedPlayerId);
   const [syncedLinkedPlayerId, setSyncedLinkedPlayerId] = useState(linkedPlayerId);
+  // The drawer that is animating shut. It stays mounted for the length of
+  // the close animation, then unmounts.
+  const [closingPlayerId, setClosingPlayerId] = useState<string | null>(null);
+  const startClosing = (id: string | null) => {
+    if (!id) return;
+    setClosingPlayerId(id);
+    window.setTimeout(
+      () => setClosingPlayerId((current) => (current === id ? null : current)),
+      DRAWER_ANIMATION_MS
+    );
+  };
   // Bumped on every request to open a drawer, so the scroll runs even when
   // the same player is asked for twice.
   // anchorTop: where the tapped row sat on screen at the moment of the tap.
@@ -225,6 +258,17 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
     for (const row of eligible) {
       map.set(row.id, unique.indexOf(row.goalDifference) + 1);
     }
+    return map;
+  }, [rows]);
+
+  // Points per game, ranked like the others: players with 4+ games, ties
+  // share a rank. Rounded to the 2dp shown so equal-looking PPGs tie.
+  const ppgRankMap = useMemo(() => {
+    const eligible = rows.filter((r) => r.gp > 3);
+    const key = (r: LeagueStatRow) => Math.round(r.ppg * 100);
+    const unique = [...new Set(eligible.map(key))].sort((a, b) => b - a);
+    const map = new Map<string, number>();
+    for (const row of eligible) map.set(row.id, unique.indexOf(key(row)) + 1);
     return map;
   }, [rows]);
 
@@ -367,12 +411,14 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
         <table className="w-full table-fixed text-left text-xs">
           <colgroup>
             <col style={{ width: "6%" }} />
-            <col style={{ width: "34%" }} />
+            <col style={{ width: "29%" }} />
             <col style={{ width: "11%" }} />
             <col style={{ width: "11%" }} />
             <col style={{ width: "11%" }} />
-            <col style={{ width: "14%" }} />
             <col style={{ width: "13%" }} />
+            <col style={{ width: "12%" }} />
+            {/* Open / close toggle. */}
+            <col style={{ width: "7%" }} />
           </colgroup>
           <thead className="text-[11px] uppercase tracking-[0.14em] text-white">
             <tr>
@@ -383,7 +429,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
               {columns.map(([key, label]) => (
                 <th
                   key={key}
-                  className="relative sticky top-[69px] z-10 cursor-pointer bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center align-middle last:rounded-tr-[8px]"
+                  className="relative sticky top-[69px] z-10 cursor-pointer bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center align-middle"
                   onClick={() => toggleSort(key)}
                 >
                   <div className="flex items-center justify-center leading-tight">
@@ -396,6 +442,10 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                   ) : null}
                 </th>
               ))}
+              <th
+                className="sticky top-[69px] z-10 rounded-tr-[8px] bg-[var(--color-primary-dark)]"
+                aria-hidden="true"
+              />
             </tr>
           </thead>
           <tbody>
@@ -411,9 +461,14 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                       onTouchStart={() => preloadPlayerStats(row.id)}
                       onClick={(event) => {
                         if (isExpanded) {
+                          startClosing(row.id);
                           setExpandedPlayerId(null);
                           return;
                         }
+                        // Switching rows: the previous drawer closes at once
+                        // (not animated), so the anchoring below can hold the
+                        // tapped row still; a drawer shrinking above it would
+                        // fight the scroll.
                         // Same open-and-glide as "See my game stats".
                         const anchorTop = event.currentTarget.getBoundingClientRect().top;
                         setExpandedPlayerId(row.id);
@@ -428,7 +483,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                         {index + 1}
                       </td>
                       <td className="py-2.5 pl-[5px] pr-3 align-middle font-medium text-[var(--color-text)]">
-                        <div className={`relative flex min-h-8 items-center ${isUnlocked ? "pr-[4.25rem]" : "pr-5"}`}>
+                        <div className={`relative flex min-h-8 items-center ${isUnlocked ? "pr-9" : ""}`}>
                           {isExpanded ? (
                             <PlayerAvatar
                               player={{
@@ -440,9 +495,6 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                             />
                           ) : null}
                           <span className="min-w-0 truncate">{row.name}</span>
-                          <span className={`absolute top-1/2 -translate-y-1/2 select-none text-sm font-bold text-[var(--color-text-secondary)] opacity-[0.65] ${isUnlocked ? "right-9" : "right-0"}`}>
-                            {isExpanded ? "−" : "+"}
-                          </span>
                           {isUnlocked ? (
                             <button
                               type="button"
@@ -481,34 +533,63 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                           </td>
                         </>
                       )}
-                    </tr>
-                    {isExpanded && (
-                      <tr className="bg-[var(--color-surface-highlight)]">
-                        <td
-                          colSpan={7}
-                          className="border-b border-[rgba(15,61,52,0.25)] px-3 pb-3 pt-0"
+                      {/* Fixed at the row's end: "+" closed, turning into "x"
+                          in the same spot while the drawer is open. */}
+                      <td className="py-2.5 pr-2 align-middle text-center">
+                        <span
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
+                            isExpanded
+                              ? "bg-[rgba(15,61,52,0.08)] text-[var(--color-text)]"
+                              : "text-[var(--color-text-secondary)] opacity-70"
+                          }`}
+                          aria-hidden="true"
                         >
-                          <div className="mx-auto h-px w-[93%] bg-[var(--color-border)]" />
-                          <div className="pt-3">
-                            <PlayerDrawer
-                              playerId={row.id}
-                              row={row}
-                              avgGoalsRank={avgGoalsRankMap.get(row.id)}
-                              isWorstAttacker={worstAttackerSet.has(row.id)}
-                              avgConcededRank={avgConcededRankMap.get(row.id)}
-                              isWorstDefender={worstDefenderSet.has(row.id)}
-                              totalGdRank={goalDifferenceRankMap.get(row.id)}
-                            />
+                          <PlusIcon
+                            className={`h-3.5 w-3.5 transition-transform duration-200 ease-out ${isExpanded ? "rotate-45" : "rotate-0"}`}
+                          />
+                        </span>
+                      </td>
+                    </tr>
+                    {isExpanded || closingPlayerId === row.id ? (
+                      <tr className="bg-[var(--color-surface-highlight)]">
+                        <td colSpan={8} className="border-b border-[rgba(15,61,52,0.25)] p-0">
+                          {/* Height animates via grid rows 0fr <-> 1fr, which
+                              (unlike height: auto) can ease smoothly. */}
+                          <div
+                            className={`grid transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none ${
+                              isExpanded
+                                ? "grid-rows-[1fr] opacity-100 animate-[ui-drawer-open_280ms_cubic-bezier(0.2,0.8,0.2,1)]"
+                                : "grid-rows-[0fr] opacity-0"
+                            }`}
+                            style={{ transitionDuration: `${DRAWER_ANIMATION_MS}ms` }}
+                          >
+                            <div className="min-h-0 overflow-hidden">
+                              <div className="px-3 pb-3">
+                                <div className="mx-auto h-px w-[93%] bg-[var(--color-border)]" />
+                                <div className="pt-3">
+                                  <PlayerDrawer
+                                    playerId={row.id}
+                                    row={row}
+                                    ppgRank={ppgRankMap.get(row.id)}
+                                    avgGoalsRank={avgGoalsRankMap.get(row.id)}
+                                    isWorstAttacker={worstAttackerSet.has(row.id)}
+                                    avgConcededRank={avgConcededRankMap.get(row.id)}
+                                    isWorstDefender={worstDefenderSet.has(row.id)}
+                                    totalGdRank={goalDifferenceRankMap.get(row.id)}
+                                  />
+                                </div>
+                              </div>
+                            </div>
                           </div>
                         </td>
                       </tr>
-                    )}
+                    ) : null}
                   </Fragment>
                 );
               })
             ) : (
               <tr className="bg-[var(--off-white-green)]">
-                <td colSpan={7} className="px-4 py-6 text-center text-[var(--color-text-secondary)]">
+                <td colSpan={8} className="px-4 py-6 text-center text-[var(--color-text-secondary)]">
                   No locked results yet.
                 </td>
               </tr>
@@ -528,12 +609,14 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
             <table className="w-full table-fixed text-left text-xs">
               <colgroup>
                 <col style={{ width: "6%" }} />
-                <col style={{ width: "34%" }} />
+                <col style={{ width: "29%" }} />
                 <col style={{ width: "11%" }} />
                 <col style={{ width: "11%" }} />
                 <col style={{ width: "11%" }} />
-                <col style={{ width: "14%" }} />
                 <col style={{ width: "13%" }} />
+                <col style={{ width: "12%" }} />
+                {/* Open / close toggle. */}
+                <col style={{ width: "7%" }} />
               </colgroup>
               <thead className="text-[11px] uppercase tracking-[0.14em] text-white">
                 <tr>
@@ -544,11 +627,12 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                   {columns.map(([key, label]) => (
                     <th
                       key={key}
-                      className="bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center align-middle last:rounded-tr-[8px]"
+                      className="bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center align-middle"
                     >
                       {label}
                     </th>
                   ))}
+                  <th className="rounded-tr-[8px] bg-[var(--color-primary-dark)]" aria-hidden="true" />
                 </tr>
               </thead>
               <tbody>
@@ -594,6 +678,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                     <td className={`px-2 py-2.5 align-middle text-center font-medium ${row.goalDifference > 0 ? "text-[var(--color-success)]" : row.goalDifference < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-text-secondary)]"}`}>
                       {row.goalDifference}
                     </td>
+                    <td aria-hidden="true" />
                   </tr>
                 ))}
               </tbody>
