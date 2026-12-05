@@ -18,8 +18,28 @@ function PlayersSkeleton() {
 }
 
 async function PlayersData() {
-  const { data: players } = await listPlayers(supabaseServer());
-  return <AdminPlayersClient players={players ?? []} />;
+  const supabase = supabaseServer();
+  const [{ data: players }, { data: identity }] = await Promise.all([
+    listPlayers(supabase),
+    // Whether a number is linked, never the number itself: this page renders
+    // for anyone, and the organiser view is only gated in the browser.
+    supabase.from("players").select("id, avatar_url, phone_e164"),
+  ]);
+  const identityById = new Map(
+    (identity ?? []).map((row) => [
+      row.id as string,
+      { avatar_url: (row.avatar_url as string | null) ?? null, phone_linked: Boolean(row.phone_e164) },
+    ])
+  );
+  return (
+    <AdminPlayersClient
+      players={(players ?? []).map((player) => ({
+        ...player,
+        avatar_url: identityById.get(player.id)?.avatar_url ?? null,
+        phone_linked: identityById.get(player.id)?.phone_linked ?? false,
+      }))}
+    />
+  );
 }
 
 export default function AdminPlayersPage() {

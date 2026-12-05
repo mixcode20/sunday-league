@@ -37,6 +37,9 @@ filename order. Two are worth knowing about:
   and write every table directly, bypassing the organiser PIN. The app is
   unaffected because it only ever queries Supabase server-side with the
   service role.
+- `20261205120000_player_phone_auth.sql` — phone sign-in tables, columns and
+  the `avatars` storage bucket. **Apply before deploying** the code that uses
+  it: player queries select `avatar_url` and fail without it.
 - `20261115130000_realtime_publication.sql` — applied but intentionally inert.
   It needs anon read policies to deliver events, which would undo part of the
   RLS lockdown, so the client stays gated behind `NEXT_PUBLIC_REALTIME_ENABLED`.
@@ -56,6 +59,19 @@ ORGANISER_PIN=your-pin
 ```
 
 `SUPABASE_URL` is accepted as a fallback for `NEXT_PUBLIC_SUPABASE_URL`.
+
+Phone sign-in (Twilio Verify). Players verify their number once per 90 days,
+claim or create their player, and can then only join, leave and vote as
+themselves. The organiser PIN still overrides everything.
+```
+TWILIO_ACCOUNT_SID=AC...
+TWILIO_API_KEY_SID=SK...
+TWILIO_API_KEY_SECRET=...
+TWILIO_VERIFY_SERVICE_SID=VA...
+NEXT_PUBLIC_DEFAULT_PHONE_COUNTRY_CODE=44   # optional; national numbers get this prefix
+```
+Without the Twilio vars in local development, no SMS is sent and the code is
+`000000`. Production fails closed instead.
 
 Optional:
 ```

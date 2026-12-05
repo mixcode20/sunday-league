@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { isOrganiserPinConfigured, verifyOrganiserPin } from "@/lib/organiser";
 import { supabaseServer } from "@/lib/supabase";
+import { revokePlayerSessions } from "@/lib/auth/session";
+import { deleteAvatarObject } from "@/lib/avatars";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -113,6 +115,52 @@ export async function archivePlayer(pin: string, id: string): Promise<ActionResu
 
   if (error) return { ok: false, error: error.message };
 
+  revalidatePlayerViews();
+  return { ok: true };
+}
+
+// Frees a player name from the phone that claimed it, e.g. someone claimed
+// the wrong name or changed number. Signs out every device using it; the
+// right person then claims the name again with their own number.
+export async function unlinkPlayerPhone(pin: string, id: string): Promise<ActionResult> {
+  const denied = checkOrganiser(pin);
+  if (denied) return denied;
+  if (!id) return { ok: false, error: "Player id is required." };
+
+  const { error } = await supabaseServer()
+    .from("players")
+    .update({ phone_e164: null, phone_verified_at: null })
+    .eq("id", id)
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: "Failed to unlink phone." };
+
+  await revokePlayerSessions(id);
+  revalidatePlayerViews();
+  return { ok: true };
+}
+
+export async function removePlayerAvatar(pin: string, id: string): Promise<ActionResult> {
+  const denied = checkOrganiser(pin);
+  if (denied) return denied;
+  if (!id) return { ok: false, error: "Player id is required." };
+
+  const supabase = supabaseServer();
+  const { data: player } = await supabase
+    .from("players")
+    .select("avatar_url")
+    .eq("id", id)
+    .maybeSingle();
+
+  const { error } = await supabase
+    .from("players")
+    .update({ avatar_url: null })
+    .eq("id", id)
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: "Failed to remove photo." };
+
+  await deleteAvatarObject(supabase, player?.avatar_url ?? null);
   revalidatePlayerViews();
   return { ok: true };
 }

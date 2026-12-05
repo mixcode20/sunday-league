@@ -11,6 +11,7 @@ export type Player = {
   first_name: string;
   last_name: string;
   archived: boolean;
+  avatar_url?: string | null;
   games_played?: number;
   last_game_date?: string | null;
 };
@@ -38,6 +39,7 @@ export type GameweekPlayer = {
   position: number;
   team_position?: number | null;
   remove_requested: boolean;
+  created_at?: string;
   players: Player;
 };
 
@@ -189,4 +191,18 @@ export type GameLive = {
   openGameweek: Gameweek | null;
   gameweek: Gameweek | null;
   entries: GameweekPlayer[];
+};
+
+// The current phone sign-in, as /api/auth/me reports it. The full number never
+// reaches the browser.
+export type MePlayer = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  avatar_url: string | null;
+};
+
+export type MeResponse = {
+  verified: boolean;
+  player: MePlayer | null;
 };

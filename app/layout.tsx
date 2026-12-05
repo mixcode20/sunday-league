@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import SiteNav from "@/components/SiteNav";
 import OrganiserModeProvider from "@/components/OrganiserModeProvider";
+import PlayerAuthProvider from "@/components/PlayerAuthProvider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -23,10 +24,12 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${inter.variable} antialiased`} suppressHydrationWarning>
         <OrganiserModeProvider>
-          <div className="app-shell">
-            <SiteNav />
-            <main className="app-main">{children}</main>
-          </div>
+          <PlayerAuthProvider>
+            <div className="app-shell">
+              <SiteNav />
+              <main className="app-main">{children}</main>
+            </div>
+          </PlayerAuthProvider>
         </OrganiserModeProvider>
       </body>
     </html>

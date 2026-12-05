@@ -1,26 +1,16 @@
 "use client";
 
+import YouTag from "@/components/YouTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
-import type { GameweekPlayer, Player } from "@/lib/types";
+import type { GameweekPlayer, MePlayer, Player } from "@/lib/types";
 import Modal from "@/components/Modal";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import { buildEntryPositionMap, capacityForFormat, getSubSlotPositions } from "@/lib/slots";
 import { debugPerfEnabled } from "@/lib/swr";
-import {
-  getSelfRemovalJoinedAt,
-  getSelfRemovalCookieMaxAgeSeconds,
-  getSelfRemovalCookieName,
-  getSelfRemovalStorageKey,
-  grantSelfRemovalAccess,
-  hasSelfRemovalAccess,
-  mergeSelfRemovalAccess,
-  parseSelfRemovalCookie,
-  revokeSelfRemovalAccess,
-  serializeSelfRemovalCookie,
-  type SelfRemovalGrantMap,
-} from "@/lib/selfRemovalCookie";
+import { usePlayerAuth } from "@/components/PlayerAuthProvider";
+import PlayerAvatar from "@/components/PlayerAvatar";
 import { formatPlayerName, getWeeksSince } from "@/lib/utils";
 
 type JoinSlotsProps = {
@@ -52,6 +42,9 @@ export default function JoinSlots({
   const router = useRouter();
   const { mutate: globalMutate } = useSWRConfig();
   const { isUnlocked, organiserPin } = useOrganiserMode();
+  // Players act only as themselves, once their phone is verified. The
+  // organiser (PIN) can still add, move and remove anyone.
+  const { player: me, requirePlayer, refreshMe } = usePlayerAuth();
   const [message, setMessage] = useState("");
   const [creating, setCreating] = useState(false);
   const [newFirst, setNewFirst] = useState("");
@@ -66,7 +59,6 @@ export default function JoinSlots({
   >({});
   const [slotErrors, setSlotErrors] = useState<Record<number, string>>({});
   const [highlightedPosition, setHighlightedPosition] = useState<number | null>(null);
-  const [selfRemovalAccess, setSelfRemovalAccess] = useState<SelfRemovalGrantMap>({});
   const [now, setNow] = useState(() => Date.now());
   const [subMovePrompt, setSubMovePrompt] = useState<{
     mainEntry: GameweekPlayer;
@@ -103,41 +95,18 @@ export default function JoinSlots({
     setLiveEntries(entries);
   }
 
+  // The undo countdown only needs a clock while the signed-in player's own
+  // entry is inside its window.
+  const myEntry = useMemo(
+    () => (me ? liveEntries.find((entry) => entry.player_id === me.id) ?? null : null),
+    [liveEntries, me]
+  );
+  const myJoinedAt = myEntry?.created_at ? new Date(myEntry.created_at).getTime() : null;
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const syncSelfRemovalAccess = () => {
-      const rawCookie = document.cookie
-        .split("; ")
-        .find((part) => part.startsWith(`${getSelfRemovalCookieName()}=`))
-        ?.slice(getSelfRemovalCookieName().length + 1);
-      const cookieAccess = parseSelfRemovalCookie(rawCookie);
-      const storedAccess = parseSelfRemovalCookie(
-        window.localStorage.getItem(getSelfRemovalStorageKey())
-      );
-      const mergedAccess = mergeSelfRemovalAccess(cookieAccess, storedAccess);
-
-      setSelfRemovalAccess(mergedAccess);
-
-      const serializedAccess = serializeSelfRemovalCookie(mergedAccess);
-      document.cookie = `${getSelfRemovalCookieName()}=${serializedAccess}; max-age=${getSelfRemovalCookieMaxAgeSeconds()}; path=/; samesite=lax`;
-      window.localStorage.setItem(getSelfRemovalStorageKey(), serializedAccess);
-    };
-
-    syncSelfRemovalAccess();
-    window.addEventListener("focus", syncSelfRemovalAccess);
-    window.addEventListener("storage", syncSelfRemovalAccess);
-
-    return () => {
-      window.removeEventListener("focus", syncSelfRemovalAccess);
-      window.removeEventListener("storage", syncSelfRemovalAccess);
-    };
-  }, [gameweekId]);
-
-  useEffect(() => {
-    if (Object.keys(selfRemovalAccess).length === 0) return;
+    if (myJoinedAt === null || Date.now() - myJoinedAt > UNDO_WINDOW_MS) return;
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
-  }, [selfRemovalAccess]);
+  }, [myJoinedAt]);
 
   useEffect(() => {
     if (highlightedPosition === null) return;
@@ -158,15 +127,6 @@ export default function JoinSlots({
 
     return () => clearInterval(interval);
   }, [gameweekId]);
-
-  const persistSelfRemovalAccess = useCallback((next: SelfRemovalGrantMap) => {
-    setSelfRemovalAccess(next);
-    if (typeof document !== "undefined") {
-      const serialized = serializeSelfRemovalCookie(next);
-      document.cookie = `${getSelfRemovalCookieName()}=${serialized}; max-age=${getSelfRemovalCookieMaxAgeSeconds()}; path=/; samesite=lax`;
-      window.localStorage.setItem(getSelfRemovalStorageKey(), serialized);
-    }
-  }, []);
 
   // Once a position exists in live data, any optimistic placeholder or error
   // for it is obsolete. Filtering here keeps that a pure derivation rather
@@ -286,7 +246,7 @@ export default function JoinSlots({
     }
   };
 
-  const joinPlayer = async (playerId: string, position?: number) => {
+  const joinPlayer = async (playerId: string, position?: number, knownPlayer?: Player) => {
     if (!gameweekId || typeof position !== "number") {
       return { ok: false, error: "Missing position." };
     }
@@ -299,7 +259,7 @@ export default function JoinSlots({
     setHighlightedPosition(null);
 
     setPendingPositions((prev) => ({ ...prev, [position]: true }));
-    const player = players.find((item) => item.id === playerId);
+    const player = knownPlayer ?? players.find((item) => item.id === playerId);
     if (player) {
       setOptimisticByPosition((prev) => ({
         ...prev,
@@ -310,6 +270,7 @@ export default function JoinSlots({
           team: "subs",
           position,
           remove_requested: false,
+          created_at: new Date().toISOString(),
           players: player,
         },
       }));
@@ -327,10 +288,16 @@ export default function JoinSlots({
       const response = await fetch(`/api/gameweeks/${gameweekId}/slots/claim`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ player_id: playerId, position }),
+        body: JSON.stringify({
+          player_id: playerId,
+          position,
+          pin: isUnlocked ? organiserPin : undefined,
+        }),
       });
       const data = await response.json();
       if (!response.ok) {
+        // Session expired or was revoked since the page loaded.
+        if (data?.code === "auth_required") void refreshMe();
         const apiMessage =
           typeof data?.message === "string"
             ? data.message
@@ -379,9 +346,6 @@ export default function JoinSlots({
           position,
         });
       }
-      persistSelfRemovalAccess(
-        grantSelfRemovalAccess(selfRemovalAccess, gameweekId, playerId)
-      );
       if (Array.isArray(data?.entries)) {
         setLiveEntries(data.entries);
       } else {
@@ -424,12 +388,6 @@ export default function JoinSlots({
       await refreshEntries();
       return false;
     }
-    const nextSelfRemovalAccess = revokeSelfRemovalAccess(
-      selfRemovalAccess,
-      gameweekId,
-      playerId
-    );
-    persistSelfRemovalAccess(nextSelfRemovalAccess);
     await refreshEntries();
     router.refresh();
     return true;
@@ -443,12 +401,6 @@ export default function JoinSlots({
     }
     setMessage("");
     setLiveEntries((prev) => prev.filter((entry) => entry.player_id !== playerId));
-    const nextSelfRemovalAccess = revokeSelfRemovalAccess(
-      selfRemovalAccess,
-      gameweekId,
-      playerId
-    );
-    persistSelfRemovalAccess(nextSelfRemovalAccess);
     const response = await fetch(`/api/gameweeks/${gameweekId}/kick`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -457,7 +409,6 @@ export default function JoinSlots({
     const data = await response.json();
     if (!response.ok) {
       setMessage(data.error ?? "Could not remove.");
-      persistSelfRemovalAccess(selfRemovalAccess);
       router.refresh();
       await refreshEntries();
       return false;
@@ -480,7 +431,7 @@ export default function JoinSlots({
       const response = await fetch(`/api/gameweeks/${gameweekId}/slots/move`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playerId, position }),
+        body: JSON.stringify({ playerId, position, pin: organiserPin }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -602,7 +553,7 @@ export default function JoinSlots({
     const response = await fetch("/api/players/public-create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ firstName: newFirst, lastName: newLast }),
+      body: JSON.stringify({ firstName: newFirst, lastName: newLast, pin: organiserPin }),
     });
     const data = await response.json();
     if (!response.ok) {
@@ -656,8 +607,31 @@ export default function JoinSlots({
 
   const openDropdown = (slotIndex: number) => {
     if (!isOpen || isSlotPending(slotIndex)) return;
+    if (!isUnlocked) {
+      void joinAsMe(slotIndex);
+      return;
+    }
     setPlayerSearch("");
     setOpenSlot(slotIndex);
+  };
+
+  // A player tapping a free slot joins as themselves: no name picker, so
+  // nobody can put someone else down. The first tap signs them in.
+  const joinAsMe = async (slotIndex: number) => {
+    const signedIn: MePlayer | null =
+      me ?? (await requirePlayer("Verify your number to grab a spot."));
+    if (!signedIn) return;
+    const existing = liveEntries.find((entry) => entry.player_id === signedIn.id);
+    if (existing) {
+      setMessage(`You're already in slot ${existing.position}.`);
+      setHighlightedPosition(existing.position);
+      return;
+    }
+    const { position: targetSlot, movedToMain } = resolveJoinTargetSlot(slotIndex);
+    if (movedToMain) {
+      setMessage(`Moved into Player #${targetSlot} (main slots fill first)`);
+    }
+    await joinPlayer(signedIn.id, targetSlot, { ...signedIn, archived: false });
   };
 
   const selectPlayer = async (playerId: string) => {
@@ -688,19 +662,14 @@ export default function JoinSlots({
   };
 
   const getSessionState = (entry: GameweekPlayer) => {
-    const isCookieOwner = gameweekId
-      ? hasSelfRemovalAccess(selfRemovalAccess, gameweekId, entry.player_id)
-      : false;
-    if (!gameweekId || !isCookieOwner) {
+    const isCookieOwner = Boolean(me && entry.player_id === me.id);
+    if (!isCookieOwner) {
       return { isOwner: false, withinUndo: false, isCookieOwner };
     }
-    const joinedAt = getSelfRemovalJoinedAt(selfRemovalAccess, gameweekId, entry.player_id);
-    if (typeof joinedAt !== "number") {
-      return { isOwner: true, withinUndo: false, isCookieOwner };
-    }
+    const joinedAt = entry.created_at ? new Date(entry.created_at).getTime() : NaN;
     return {
       isOwner: true,
-      withinUndo: now - joinedAt <= UNDO_WINDOW_MS,
+      withinUndo: Number.isFinite(joinedAt) && now - joinedAt <= UNDO_WINDOW_MS,
       isCookieOwner,
     };
   };
@@ -862,15 +831,19 @@ export default function JoinSlots({
                       <span className="w-7 text-right text-base font-medium leading-none text-[var(--color-text-secondary)]">
                         {index + 1}.
                       </span>
-                      <span
-                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                          entry.remove_requested
-                            ? "bg-[rgba(229,72,77,0.1)] text-[var(--color-danger)]"
-                            : "bg-[rgba(31,122,99,0.12)] text-[var(--color-primary-dark)]"
-                        }`}
-                      >
-                        {userIcon("h-4 w-4")}
-                      </span>
+                      {entry.players?.avatar_url ? (
+                        <PlayerAvatar player={entry.players} className="h-7 w-7" />
+                      ) : (
+                        <span
+                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                            entry.remove_requested
+                              ? "bg-[rgba(229,72,77,0.1)] text-[var(--color-danger)]"
+                              : "bg-[rgba(31,122,99,0.12)] text-[var(--color-primary-dark)]"
+                          }`}
+                        >
+                          {userIcon("h-4 w-4")}
+                        </span>
+                      )}
                       <span className="flex min-w-0 flex-1 items-center">
                         <span
                           className={`min-w-0 truncate text-[14px] font-medium leading-none ${
@@ -878,6 +851,7 @@ export default function JoinSlots({
                           }`}
                         >
                           {formatPlayerName(entry.players)}
+                          <YouTag playerId={entry.player_id} />
                         </span>
                       </span>
                       {entry.remove_requested ? (
@@ -1016,15 +990,19 @@ export default function JoinSlots({
                         <span className="w-7 text-right text-base font-medium leading-none text-[var(--color-text-secondary)]">
                           {slotPosition}.
                         </span>
-                        <span
-                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                            entry.remove_requested
-                              ? "bg-[rgba(229,72,77,0.1)] text-[var(--color-danger)]"
-                              : "bg-[rgba(31,122,99,0.12)] text-[var(--color-primary-dark)]"
-                          }`}
-                        >
-                          {userIcon("h-4 w-4")}
-                        </span>
+                        {entry.players?.avatar_url ? (
+                          <PlayerAvatar player={entry.players} className="h-7 w-7" />
+                        ) : (
+                          <span
+                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                              entry.remove_requested
+                                ? "bg-[rgba(229,72,77,0.1)] text-[var(--color-danger)]"
+                                : "bg-[rgba(31,122,99,0.12)] text-[var(--color-primary-dark)]"
+                            }`}
+                          >
+                            {userIcon("h-4 w-4")}
+                          </span>
+                        )}
                         <span className="flex min-w-0 flex-1 items-center">
                           <span
                             className={`min-w-0 truncate text-[14px] font-medium leading-none ${
@@ -1032,6 +1010,7 @@ export default function JoinSlots({
                             }`}
                           >
                             {formatPlayerName(entry.players)}
+                          <YouTag playerId={entry.player_id} />
                           </span>
                         </span>
                         {entry.remove_requested ? (
@@ -1173,6 +1152,7 @@ export default function JoinSlots({
                   <span className="min-w-0 flex flex-1 items-center gap-3">
                     <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--color-text)]">
                       {formatPlayerName(player)}
+                      <YouTag playerId={player.id} />
                     </span>
                     <span className="ml-auto inline-flex shrink-0 flex-col items-start text-left text-[11px] font-medium text-[var(--color-text-secondary)]">
                       <span className="font-normal text-[var(--color-text)]">

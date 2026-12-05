@@ -5,10 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import SettingsButton from "@/components/SettingsButton";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
+import { usePlayerAuth } from "@/components/PlayerAuthProvider";
+import PlayerAvatar from "@/components/PlayerAvatar";
 
 export default function SiteNav() {
   const pathname = usePathname();
   const { isUnlocked, requestUnlock, lock } = useOrganiserMode();
+  const { me, player, openAccount } = usePlayerAuth();
 
   const primaryNavItems = [
     { href: "/", label: "Game" },
@@ -41,9 +44,23 @@ export default function SiteNav() {
           <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-text-secondary)]">
             Sunday Powerleague
           </p>
+          {/* Hidden until /api/auth/me answers so it never flashes "Sign in". */}
+          {me ? (
+            <button
+              type="button"
+              onClick={openAccount}
+              className="ml-auto inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-white py-1 pl-1 pr-3 text-xs font-semibold text-[var(--color-text)]"
+              aria-label={player ? "Your profile" : "Sign in"}
+            >
+              <PlayerAvatar player={player} className="h-7 w-7" />
+              <span className="max-w-[8rem] truncate">
+                {player ? player.first_name : "Sign in"}
+              </span>
+            </button>
+          ) : null}
         </div>
       </header>
-      <div className="sticky top-0 z-40 border-b border-[var(--color-border)] bg-white/96 backdrop-blur-sm">
+      <div data-sticky-nav className="sticky top-0 z-40 border-b border-[var(--color-border)] bg-white/96 backdrop-blur-sm">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-2.5">
           <nav className="flex flex-wrap items-center gap-2 text-sm">
             <div

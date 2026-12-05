@@ -58,7 +58,7 @@ export const getResultsOverview = async (
         .maybeSingle(),
       supabase
         .from("gameweek_players")
-        .select("*, players(id, first_name, last_name, archived)")
+        .select("*, players(id, first_name, last_name, archived, avatar_url)")
         .eq("gameweek_id", currentGameweek.id)
         .order("team", { ascending: true })
         .order("position", { ascending: true }),

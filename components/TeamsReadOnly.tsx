@@ -1,4 +1,5 @@
 import type { GameweekPlayer, Team, Winner } from "@/lib/types";
+import YouTag from "@/components/YouTag";
 import { formatPlayerName } from "@/lib/utils";
 import TrophyIcon from "@/components/TrophyIcon";
 
@@ -102,6 +103,7 @@ export default function TeamsReadOnly({
               {entry ? (
                 <span className={`font-medium ${isDark ? "text-white" : "text-[var(--color-text)]"}`}>
                   {formatPlayerName(entry.players)}
+                  <YouTag playerId={entry.player_id} />
                 </span>
               ) : (
                 <span className={`text-xs ${isDark ? "text-white/55" : "text-[var(--color-text-secondary)]"}`}>

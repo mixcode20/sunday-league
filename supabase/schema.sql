@@ -26,6 +26,11 @@ create table if not exists players (
   first_name text not null,
   last_name text not null,
   archived boolean not null default false,
+  -- Set when a verified phone claims this player. Server-only: never select
+  -- it into anything sent to the browser.
+  phone_e164 text,
+  phone_verified_at timestamptz,
+  avatar_url text,
   created_at timestamptz not null default now()
 );
 
@@ -33,6 +38,43 @@ create table if not exists players (
 -- case- and whitespace-insensitively.
 create unique index if not exists players_full_name_unique_idx
   on players (lower(trim(first_name) || ' ' || trim(last_name)));
+
+-- One number claims one player.
+create unique index if not exists players_phone_unique_idx
+  on players (phone_e164)
+  where phone_e164 is not null;
+
+-- A session starts when a number passes OTP; player_id stays null until that
+-- number claims or creates a player. Only a SHA-256 of the cookie token is
+-- stored. See supabase/migrations/20261205120000_player_phone_auth.sql.
+create table if not exists player_sessions (
+  id uuid primary key default gen_random_uuid(),
+  token_hash text not null unique,
+  phone_e164 text not null,
+  player_id uuid references players(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+
+create index if not exists player_sessions_player_idx
+  on player_sessions (player_id);
+
+create index if not exists player_sessions_phone_idx
+  on player_sessions (phone_e164);
+
+-- Every OTP send, so start can be rate limited per number and per IP.
+create table if not exists auth_otp_requests (
+  id uuid primary key default gen_random_uuid(),
+  phone_e164 text not null,
+  ip text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists auth_otp_requests_phone_idx
+  on auth_otp_requests (phone_e164, created_at desc);
+
+create index if not exists auth_otp_requests_ip_idx
+  on auth_otp_requests (ip, created_at desc);
 
 create table if not exists gameweeks (
   id uuid primary key default gen_random_uuid(),
@@ -215,6 +257,17 @@ alter table public.players enable row level security;
 alter table public.gameweeks enable row level security;
 alter table public.gameweek_players enable row level security;
 alter table public.potm_votes enable row level security;
+alter table public.player_sessions enable row level security;
+alter table public.auth_otp_requests enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- Storage
+-- ---------------------------------------------------------------------------
+
+-- Profile photos. Public to read so <img> tags work; only the server writes.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 524288, array['image/webp', 'image/jpeg', 'image/png'])
+on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------
 -- Not included deliberately

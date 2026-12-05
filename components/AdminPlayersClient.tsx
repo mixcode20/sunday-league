@@ -4,14 +4,19 @@ import { useMemo, useState, useTransition } from "react";
 import {
   archivePlayer,
   createPlayer,
+  removePlayerAvatar,
+  unlinkPlayerPhone,
   updatePlayer,
 } from "@/app/actions/players";
+import PlayerAvatar from "@/components/PlayerAvatar";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import type { Player } from "@/lib/types";
 import { formatPlayerName } from "@/lib/utils";
 
+type AdminPlayer = Player & { phone_linked: boolean };
+
 type AdminPlayersClientProps = {
-  players: Player[];
+  players: AdminPlayer[];
 };
 
 type Draft = {
@@ -69,6 +74,25 @@ export default function AdminPlayersClient({ players }: AdminPlayersClientProps)
     setMessage("");
     startTransition(async () => {
       const result = await archivePlayer(organiserPin, id);
+      if (!result.ok) setMessage(result.error);
+    });
+  };
+
+  const handleUnlink = (player: AdminPlayer) => {
+    if (!organiserPin) return;
+    if (!window.confirm(`Unlink ${formatPlayerName(player)}'s phone? They'll be signed out and the name can be claimed again.`)) return;
+    setMessage("");
+    startTransition(async () => {
+      const result = await unlinkPlayerPhone(organiserPin, player.id);
+      if (!result.ok) setMessage(result.error);
+    });
+  };
+
+  const handleRemoveAvatar = (id: string) => {
+    if (!organiserPin) return;
+    setMessage("");
+    startTransition(async () => {
+      const result = await removePlayerAvatar(organiserPin, id);
       if (!result.ok) setMessage(result.error);
     });
   };
@@ -188,6 +212,38 @@ export default function AdminPlayersClient({ players }: AdminPlayersClientProps)
                           {player.archived ? "Archived" : "Archive"}
                         </button>
                       </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                      <PlayerAvatar player={player} className="h-7 w-7" />
+                      <span
+                        className={`ui-chip px-2 py-0.5 font-semibold uppercase tracking-wide ${
+                          player.phone_linked
+                            ? "text-[var(--color-success)]"
+                            : "text-[var(--color-text-secondary)]"
+                        }`}
+                      >
+                        {player.phone_linked ? "Phone linked" : "Unclaimed"}
+                      </span>
+                      {player.phone_linked ? (
+                        <button
+                          type="button"
+                          onClick={() => handleUnlink(player)}
+                          disabled={isPending}
+                          className="font-semibold text-[var(--color-danger)]"
+                        >
+                          Unlink phone
+                        </button>
+                      ) : null}
+                      {player.avatar_url ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAvatar(player.id)}
+                          disabled={isPending}
+                          className="font-semibold text-[var(--color-text-secondary)]"
+                        >
+                          Remove photo
+                        </button>
+                      ) : null}
                     </div>
                     {player.archived ? (
                       <p className="mt-2 text-xs font-medium uppercase tracking-wide text-[var(--color-warning)]">

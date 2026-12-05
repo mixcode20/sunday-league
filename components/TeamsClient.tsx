@@ -1,5 +1,6 @@
 "use client";
 
+import YouTag from "@/components/YouTag";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
@@ -467,6 +468,7 @@ export default function TeamsClient({ gameweek, entries, onRefresh }: TeamsClien
                     >
                       <span className="min-w-0 truncate">
                         {entry ? formatPlayerName(entry.players) : "-"}
+                        <YouTag playerId={entry?.player_id} />
                       </span>
                       {!entry ? (
                         <span
@@ -488,6 +490,7 @@ export default function TeamsClient({ gameweek, entries, onRefresh }: TeamsClien
                     }`}
                   >
                     {formatPlayerName(entry.players)}
+                    <YouTag playerId={entry.player_id} />
                   </div>
                 ) : (
                   <span className={`text-xs ${team === "darks" ? "text-white/55" : "text-[var(--color-text-secondary)]"}`}>
@@ -663,6 +666,7 @@ export default function TeamsClient({ gameweek, entries, onRefresh }: TeamsClien
           }`}
         >
           {formatPlayerName(player.players)}
+          <YouTag playerId={player.player_id} />
         </span>
         {selectable ? (
           <span
@@ -726,6 +730,7 @@ export default function TeamsClient({ gameweek, entries, onRefresh }: TeamsClien
         <PlayerAvatar />
         <span className="min-w-0 flex-1 truncate text-base text-[var(--color-text)]">
           {formatPlayerName(openSlotEntry.players)}
+          <YouTag playerId={openSlotEntry.player_id} />
         </span>
         <span className="flex shrink-0 items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
           <span>Remove</span>
@@ -872,6 +877,7 @@ export default function TeamsClient({ gameweek, entries, onRefresh }: TeamsClien
               >
                 <span className="min-w-0 flex-1 truncate">
                   {formatPlayerName(entry.players)}
+                  <YouTag playerId={entry.player_id} />
                 </span>
                 <span className="shrink-0 min-w-[76px] text-center text-sm text-[var(--color-text-secondary)]">
                   -

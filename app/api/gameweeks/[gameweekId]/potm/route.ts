@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isPotmVotingClosed } from "@/lib/potm";
 import { supabaseServer } from "@/lib/supabase";
+import { getSession } from "@/lib/auth/session";
 import { formatPlayerName, normalizePlayerJoin } from "@/lib/utils";
 import type { PotmEligiblePlayer, PotmTallyEntry } from "@/lib/types";
 
@@ -79,8 +80,11 @@ export async function GET(
 ) {
   const { gameweekId } = await context.params;
   const { searchParams } = new URL(request.url);
-  const voterPlayerId = searchParams.get("voterPlayerId");
   const spectate = searchParams.get("spectate") === "true";
+  // The voter is whoever is signed in. A voterPlayerId query param used to do
+  // this, which let anyone see the tally by naming someone who had voted.
+  const session = await getSession();
+  const voterPlayerId = session?.player?.id ?? null;
 
   const supabase = supabaseServer();
 
@@ -148,14 +152,21 @@ export async function POST(
 ) {
   const { gameweekId } = await context.params;
   const payload = await request.json();
-  const voterPlayerId = String(payload?.voterPlayerId ?? "").trim();
   const votedPlayerId = String(payload?.votedPlayerId ?? "").trim();
 
-  if (!voterPlayerId || !votedPlayerId) {
+  // Votes are cast as the signed-in player only. Any voterPlayerId in the body
+  // is ignored: picking a name from a list is what let people vote as others.
+  const session = await getSession();
+  if (!session?.player) {
     return NextResponse.json(
-      { error: "Select who you are and who gets your vote." },
-      { status: 400 }
+      { code: "auth_required", error: "Verify your phone number to vote." },
+      { status: 401 }
     );
+  }
+  const voterPlayerId = session.player.id;
+
+  if (!votedPlayerId) {
+    return NextResponse.json({ error: "Select who gets your vote." }, { status: 400 });
   }
 
   const supabase = supabaseServer();

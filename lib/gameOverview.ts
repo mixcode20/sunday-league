@@ -28,7 +28,7 @@ export const getGameLive = async (
   const { data: entries } = gameweek
     ? await supabase
         .from("gameweek_players")
-        .select("*, players(id, first_name, last_name, archived)")
+        .select("*, players(id, first_name, last_name, archived, avatar_url)")
         .eq("gameweek_id", gameweek.id)
         .order("position", { ascending: true })
         .order("created_at", { ascending: true })
@@ -65,7 +65,7 @@ export const getGameOverview = async (
   const { data: entries } = gameweek
     ? await supabase
         .from("gameweek_players")
-        .select("*, players(id, first_name, last_name, archived)")
+        .select("*, players(id, first_name, last_name, archived, avatar_url)")
         .eq("gameweek_id", gameweek.id)
         .order("position", { ascending: true })
         .order("created_at", { ascending: true })

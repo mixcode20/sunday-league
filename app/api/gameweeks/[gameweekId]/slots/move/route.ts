@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase";
+import { requireOrganiser } from "@/lib/auth/guard";
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ gameweekId: string }> }
 ) {
   const { gameweekId } = await context.params;
-  const { playerId, position } = await request.json();
+  const { playerId, position, pin } = await request.json();
+
+  // Only the organiser reshuffles the sheet (moving a sub up after a removal).
+  const denied = requireOrganiser(pin);
+  if (denied) return denied;
 
   if (!playerId || typeof position !== "number") {
     return NextResponse.json(

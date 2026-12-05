@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  getSelfRemovalCookieName,
-  hasSelfRemovalAccess,
-  parseSelfRemovalCookie,
-} from "@/lib/selfRemovalCookie";
+import { requireActorFor } from "@/lib/auth/guard";
 import { supabaseServer } from "@/lib/supabase";
 
 export async function POST(
@@ -11,24 +7,12 @@ export async function POST(
   context: { params: Promise<{ gameweekId: string }> }
 ) {
   const { gameweekId } = await context.params;
-  const { playerId, cancel } = await request.json();
+  const body = await request.json().catch(() => null);
+  const cancel = Boolean(body?.cancel);
 
-  if (!playerId) {
-    return NextResponse.json({ error: "playerId is required." }, { status: 400 });
-  }
-
-  if (
-    !hasSelfRemovalAccess(
-      parseSelfRemovalCookie(request.cookies.get(getSelfRemovalCookieName())?.value),
-      gameweekId,
-      playerId
-    )
-  ) {
-    return NextResponse.json(
-      { error: "You can only manage your own removal request from this browser." },
-      { status: 403 }
-    );
-  }
+  const access = await requireActorFor(body?.pin, body?.playerId);
+  if ("response" in access) return access.response;
+  const { playerId } = access;
 
   const supabase = supabaseServer();
   const { error } = await supabase

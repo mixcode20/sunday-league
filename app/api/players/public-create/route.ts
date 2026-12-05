@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase";
+import { requireOrganiser } from "@/lib/auth/guard";
 
 export async function POST(request: Request) {
-  const { firstName, lastName } = await request.json();
+  const { firstName, lastName, pin } = await request.json();
+
+  // Players now create themselves through phone sign-in (/api/auth/claim), which
+  // ties the new name to their number. This route is the organiser's shortcut
+  // for adding someone straight onto the sheet.
+  const denied = requireOrganiser(pin);
+  if (denied) return denied;
 
   const trimmedFirst = String(firstName ?? "").trim();
   const trimmedLast = String(lastName ?? "").trim();

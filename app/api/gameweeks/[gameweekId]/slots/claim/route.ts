@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase";
 import { normalizePlayerJoin } from "@/lib/utils";
+import { requireActorFor } from "@/lib/auth/guard";
 
 const isArchivedColumnMissing = (error: { code?: string; message?: string } | null) =>
   error?.code === "42703" || error?.message?.toLowerCase().includes("archived") === true;
@@ -11,9 +12,13 @@ export async function POST(
 ) {
   const { gameweekId } = await context.params;
   const body = await request.json();
-  const playerId = body?.player_id ?? body?.playerId;
   const position = body?.position;
   const debugJoinFlow = process.env.DEBUG_JOIN_FLOW === "true";
+
+  // The organiser (PIN) may add anyone; a signed-in player only themselves.
+  const access = await requireActorFor(body?.pin, body?.player_id ?? body?.playerId);
+  if ("response" in access) return access.response;
+  const { playerId } = access;
 
   if (!playerId || typeof position !== "number") {
     return NextResponse.json(
@@ -133,7 +138,7 @@ export async function POST(
       position,
     })
     .select(
-      "*, players(id, first_name, last_name, archived)"
+      "*, players(id, first_name, last_name, archived, avatar_url)"
     )
     .single();
 
@@ -215,7 +220,7 @@ export async function POST(
   const { data: entries, error: entriesError } = await supabase
     .from("gameweek_players")
     .select(
-      "*, players(id, first_name, last_name, archived)"
+      "*, players(id, first_name, last_name, archived, avatar_url)"
     )
     .eq("gameweek_id", gameweekId)
     .order("position", { ascending: true })

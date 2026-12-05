@@ -1,6 +1,8 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { OPEN_PLAYER_DRAWER_EVENT } from "@/lib/leagueLinks";
 import { preload, useSWRConfig } from "swr";
 import { fetcher } from "@/lib/swr";
 import { archivePlayer } from "@/app/actions/players";
@@ -47,7 +49,104 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   const { mutate } = useSWRConfig();
   const [sortKey, setSortKey] = useState<SortKey>("winPct");
   const [direction, setDirection] = useState<LeagueSortDirection>("desc");
-  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
+  // /league?player=<id> (e.g. "See my stats" in the profile) opens that
+  // player's drawer. Synced during render so a client-side navigation to a
+  // new ?player= while already on /league opens the new one too.
+  const linkedPlayerId = useSearchParams().get("player");
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(linkedPlayerId);
+  const [syncedLinkedPlayerId, setSyncedLinkedPlayerId] = useState(linkedPlayerId);
+  // Bumped on every request to open a drawer, so the scroll runs even when
+  // the same player is asked for twice.
+  const [scrollRequest, setScrollRequest] = useState<{ id: string; at: number } | null>(
+    linkedPlayerId ? { id: linkedPlayerId, at: 0 } : null
+  );
+
+  if (syncedLinkedPlayerId !== linkedPlayerId) {
+    setSyncedLinkedPlayerId(linkedPlayerId);
+    if (linkedPlayerId) {
+      setExpandedPlayerId(linkedPlayerId);
+      setScrollRequest((prev) => ({ id: linkedPlayerId, at: (prev?.at ?? 0) + 1 }));
+    }
+  }
+
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id !== "string") return;
+      setExpandedPlayerId(id);
+      setScrollRequest((prev) => ({ id, at: (prev?.at ?? 0) + 1 }));
+    };
+    window.addEventListener(OPEN_PLAYER_DRAWER_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_PLAYER_DRAWER_EVENT, onOpen);
+  }, []);
+
+  // Scroll the requested row to just below the sticky nav and table header.
+  //
+  // Hand-rolled rather than scrollTo({ behavior: "smooth" }): the drawer's
+  // stats stream in while it scrolls, and on arrival from another page the
+  // router is still settling its own scroll. Native smooth scrolling aims at
+  // where the row was when it started and gets cut short; this recomputes
+  // the target every frame, so it eases onto where the row actually is.
+  useEffect(() => {
+    if (!scrollRequest) return;
+    const SCROLL_MARGIN = 30;
+    const DURATION_MS = 550;
+    const START_DELAY_MS = 120;
+
+    const targetTop = () => {
+      const row = document.getElementById(`league-row-${scrollRequest.id}`);
+      if (!row) return null;
+      // Whatever is stuck to the top covers this much: the site nav (taller
+      // when it wraps on small phones) or the table header, which sticks at
+      // 69px. Measured, not hard-coded, for that reason.
+      const nav = document.querySelector("[data-sticky-nav]");
+      const thead = row.closest("table")?.querySelector("thead");
+      const covered = Math.max(
+        nav?.getBoundingClientRect().height ?? 0,
+        69 + (thead?.getBoundingClientRect().height ?? 0)
+      );
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const top = row.getBoundingClientRect().top + window.scrollY - covered - SCROLL_MARGIN;
+      return Math.max(0, Math.min(top, max));
+    };
+
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let frame = 0;
+    let cancelled = false;
+    // A tap or wheel during the animation hands control back to the user.
+    const stop = () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+    const userEvents = ["wheel", "touchstart", "keydown"] as const;
+
+    const timeout = window.setTimeout(() => {
+      const startY = window.scrollY;
+      const startedAt = performance.now();
+      userEvents.forEach((name) => window.addEventListener(name, stop, { passive: true }));
+
+      const step = (now: number) => {
+        if (cancelled) return;
+        const target = targetTop();
+        if (target === null) return;
+        if (reduceMotion) {
+          window.scrollTo(0, target);
+          return;
+        }
+        const t = Math.min((now - startedAt) / DURATION_MS, 1);
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        window.scrollTo(0, startY + (target - startY) * eased);
+        if (t < 1) frame = window.requestAnimationFrame(step);
+      };
+      frame = window.requestAnimationFrame(step);
+    }, START_DELAY_MS);
+
+    return () => {
+      window.clearTimeout(timeout);
+      stop();
+      userEvents.forEach((name) => window.removeEventListener(name, stop));
+    };
+  }, [scrollRequest]);
   const [playerPendingArchive, setPlayerPendingArchive] = useState<LeagueStatRow | null>(null);
   const [archiveInput, setArchiveInput] = useState("");
   const [isArchiving, setIsArchiving] = useState(false);
@@ -242,6 +341,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                 return (
                   <Fragment key={row.id}>
                     <tr
+                      id={`league-row-${row.id}`}
                       className={`cursor-pointer border-t ${isExpanded ? "border-[rgba(15,61,52,0.25)] bg-[var(--color-surface-highlight)]" : "border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)] hover:bg-[var(--color-surface-highlight)]"}`}
                       onPointerEnter={() => preloadPlayerStats(row.id)}
                       onTouchStart={() => preloadPlayerStats(row.id)}
@@ -356,7 +456,12 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                 {div2Sorted.map((row, index) => (
                   <tr
                     key={row.id}
-                    className="border-t border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)]"
+                    id={`league-row-${row.id}`}
+                    className={`border-t border-[rgba(229,231,235,0.9)] ${
+                      linkedPlayerId === row.id
+                        ? "bg-[var(--color-surface-highlight)] ring-2 ring-inset ring-[var(--color-primary)]"
+                        : "bg-[var(--off-white-green)]"
+                    }`}
                   >
                     <td className="px-2 py-2.5 align-middle text-center text-[10px] font-medium text-[var(--color-text-secondary)] opacity-50">
                       {index + 1}

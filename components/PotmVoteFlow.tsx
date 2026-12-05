@@ -1,25 +1,15 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import YouTag from "@/components/YouTag";
+import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { fetcher } from "@/lib/swr";
 import Modal from "@/components/Modal";
 import TrophyIcon from "@/components/TrophyIcon";
 import { formatShortGameweekDate } from "@/lib/utils";
-import {
-  getPotmVoteCookieMaxAgeSeconds,
-  getPotmVoteCookieName,
-  getPotmVoteRecord,
-  getPotmVoteStorageKey,
-  mergePotmVoteMaps,
-  parsePotmVoteCookie,
-  serializePotmVoteCookie,
-  setPotmVoteRecord,
-  type PotmVoteMap,
-  type PotmVoteRecord,
-} from "@/lib/potmVoteCookie";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
+import { usePlayerAuth } from "@/components/PlayerAuthProvider";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
 import type { PotmOverview, PotmVoterAuditEntry } from "@/lib/types";
 
@@ -31,16 +21,6 @@ type PotmVoteFlowProps = {
   whitesScore: number | null;
   votingClosed: boolean;
 };
-
-type Phase = "voter" | "candidate";
-
-function BackArrow() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M11.5 5.5 7 10l4.5 4.5" />
-    </svg>
-  );
-}
 
 function RadioDot({ checked, isDark }: { checked: boolean; isDark: boolean }) {
   return (
@@ -211,6 +191,8 @@ function TeamColumn({
               )}
               <span className="min-w-0 flex-1 truncate">
                 {player.name}
+                {/* The voter's own row already says "(you)" while disabled. */}
+                {isDisabled && disabledLabel === "you" ? null : <YouTag playerId={player.id} />}
                 {isDisabled && disabledLabel ? (
                   <span className="font-normal opacity-70"> ({disabledLabel})</span>
                 ) : null}
@@ -368,6 +350,7 @@ function AdminVoterAudit({
                   <TeamChip team={voter.voterTeam} />
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--color-text)]">
                     {voter.voterName}
+                    <YouTag playerId={voter.voterId} />
                   </span>
                   <ChevronRightIcon />
                   <span className="min-w-0 max-w-[45%] truncate text-sm font-semibold text-[var(--color-primary-dark)]">
@@ -388,6 +371,7 @@ function AdminVoterAudit({
                   <TeamChip team={voter.voterTeam} />
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--color-text)]">
                     {voter.voterName}
+                    <YouTag playerId={voter.voterId} />
                   </span>
                   <span className="shrink-0 text-xs text-[var(--color-text-secondary)]">
                     Awaiting vote
@@ -439,67 +423,6 @@ function AuditEmptyRow({ text }: { text: string }) {
   );
 }
 
-const VOTE_STORE_EVENT = "potm-vote-store-change";
-const SNAPSHOT_SEPARATOR = "\u0000";
-
-const readCookieValue = () =>
-  document.cookie
-    .split("; ")
-    .find((part) => part.startsWith(`${getPotmVoteCookieName()}=`))
-    ?.slice(getPotmVoteCookieName().length + 1) ?? "";
-
-const readVoteMap = (): PotmVoteMap => {
-  if (typeof document === "undefined") return {};
-  return mergePotmVoteMaps(
-    parsePotmVoteCookie(readCookieValue()),
-    parsePotmVoteCookie(window.localStorage.getItem(getPotmVoteStorageKey()))
-  );
-};
-
-const writeVoteMap = (map: PotmVoteMap) => {
-  if (typeof document === "undefined") return;
-  const serialized = serializePotmVoteCookie(map);
-  document.cookie = `${getPotmVoteCookieName()}=${serialized}; max-age=${getPotmVoteCookieMaxAgeSeconds()}; path=/; samesite=lax`;
-  window.localStorage.setItem(getPotmVoteStorageKey(), serialized);
-  window.dispatchEvent(new Event(VOTE_STORE_EVENT));
-};
-
-// The vote record lives in a cookie plus localStorage, i.e. an external store
-// the server cannot read. Reading it during render would disagree with the
-// server; reading it in an effect costs an extra render and trips
-// react-hooks/set-state-in-effect. useSyncExternalStore handles both: the
-// server snapshot is null ("not known yet"), which the component already
-// renders as a loading state.
-const subscribeVoteStore = (onStoreChange: () => void) => {
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener(VOTE_STORE_EVENT, onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener(VOTE_STORE_EVENT, onStoreChange);
-  };
-};
-
-// Must return a value that is Object.is-stable while nothing has changed, so
-// this is the raw strings rather than a freshly parsed object.
-const getVoteStoreSnapshot = () =>
-  `${readCookieValue()}${SNAPSHOT_SEPARATOR}${
-    window.localStorage.getItem(getPotmVoteStorageKey()) ?? ""
-  }`;
-
-const getServerVoteStoreSnapshot = (): string | null => null;
-
-const parseVoteSnapshot = (snapshot: string): PotmVoteMap => {
-  const [cookiePart, storedPart] = snapshot.split(SNAPSHOT_SEPARATOR);
-  return mergePotmVoteMaps(
-    parsePotmVoteCookie(cookiePart),
-    parsePotmVoteCookie(storedPart)
-  );
-};
-
-const persistVoteRecord = (gameweekId: string, record: PotmVoteRecord) => {
-  writeVoteMap(setPotmVoteRecord(readVoteMap(), gameweekId, record));
-};
-
 export default function PotmVoteFlow({
   gameweekId,
   gameDate,
@@ -508,8 +431,7 @@ export default function PotmVoteFlow({
   whitesScore,
   votingClosed,
 }: PotmVoteFlowProps) {
-  const [phase, setPhase] = useState<Phase>("voter");
-  const [voterId, setVoterId] = useState<string | null>(null);
+  const { me, player: signedInPlayer, requirePlayer, refreshMe } = usePlayerAuth();
   const [votedId, setVotedId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -521,32 +443,19 @@ export default function PotmVoteFlow({
     totalVotes: number;
   } | null>(null);
 
-  // undefined until the store has been read on the client, which the render
-  // below treats as "still loading" exactly as the previous effect did.
-  const voteSnapshot = useSyncExternalStore(
-    subscribeVoteStore,
-    getVoteStoreSnapshot,
-    getServerVoteStoreSnapshot
-  );
-  const voteRecord = useMemo(
-    () =>
-      voteSnapshot === null
-        ? undefined
-        : getPotmVoteRecord(parseVoteSnapshot(voteSnapshot), gameweekId),
-    [voteSnapshot, gameweekId]
-  );
-
+  // The voter is the signed-in player; the server reads it from the session.
+  // Their id goes in the key only so SWR refetches when they sign in or out.
   const query = new URLSearchParams();
-  if (voteRecord) query.set("voterPlayerId", voteRecord.voterPlayerId);
-  else if (spectating) query.set("spectate", "true");
+  if (signedInPlayer) query.set("as", signedInPlayer.id);
+  if (spectating) query.set("spectate", "true");
   const queryString = query.toString();
 
   const { data, isLoading, mutate } = useSWR<PotmOverview>(
-    `/api/gameweeks/${gameweekId}/potm${queryString ? `?${queryString}` : ""}`,
+    me ? `/api/gameweeks/${gameweekId}/potm${queryString ? `?${queryString}` : ""}` : null,
     fetcher
   );
 
-  if (voteRecord === undefined || isLoading || !data) {
+  if (me === undefined || isLoading || !data) {
     return (
       <div className="mx-auto max-w-lg">
         <div className="ui-skeleton h-8 w-32" />
@@ -579,7 +488,9 @@ export default function PotmVoteFlow({
   const remainingToVote = Math.max(totalEligible - totalVotes, 0);
 
   const sortedOptions = [...data.eligiblePlayers].sort((a, b) => a.name.localeCompare(b.name));
-  const voterName = sortedOptions.find((player) => player.id === voterId)?.name;
+  const voterId = signedInPlayer?.id ?? null;
+  const voterPlayed = Boolean(voterId && sortedOptions.some((player) => player.id === voterId));
+  const voterName = signedInPlayer?.first_name;
   const candidateName = sortedOptions.find((player) => player.id === votedId)?.name;
   const hasScore = typeof darksScore === "number" && typeof whitesScore === "number";
   const winningSide = hasScore
@@ -598,24 +509,18 @@ export default function PotmVoteFlow({
       const response = await fetch(`/api/gameweeks/${gameweekId}/potm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ voterPlayerId: voterId, votedPlayerId: votedId }),
+        body: JSON.stringify({ votedPlayerId: votedId }),
       });
       const body = await response.json();
-      const record: PotmVoteRecord = {
-        voterPlayerId: voterId,
-        votedPlayerId: votedId,
-        votedAt: Date.now(),
-      };
 
       if (!response.ok) {
-        if (response.status === 409) {
-          persistVoteRecord(gameweekId, record);
-        }
+        if (response.status === 401) void refreshMe();
+        // Already voted: reload so the results view shows their vote.
+        if (response.status === 409) void mutate();
         setError(body.error ?? "Failed to submit vote.");
         return;
       }
 
-      persistVoteRecord(gameweekId, record);
       setLocalResult({
         votedForId: body.votedForId,
         tally: body.tally,
@@ -702,6 +607,7 @@ export default function PotmVoteFlow({
                         }`}
                       >
                         {isEmpty ? "Awaiting votes…" : entry.name}
+                        {isEmpty ? null : <YouTag playerId={entry.playerId} />}
                       </span>
                       {isYourVote ? (
                         <span className="shrink-0 rounded-full bg-[rgba(232,184,75,0.25)] px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-[0.04em] text-[var(--color-primary-dark)]">
@@ -788,36 +694,49 @@ export default function PotmVoteFlow({
     );
   }
 
-  if (phase === "voter") {
+  // Not signed in, or signed in as someone who didn't play: no picker of
+  // names, so nobody can vote as someone else.
+  if (!signedInPlayer || !voterPlayed) {
     return (
       <div className="mx-auto max-w-lg">
         <VoteHero gameDate={gameDate} votingClosed={votingClosed} />
 
-        <div className="mb-4 mt-5">
-          <p className="ui-kicker">Step 1 of 2</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-[-0.02em] text-[var(--color-text)] sm:text-3xl">
-            Select who you are
-          </h1>
+        <div className="ui-card mt-5 p-6 text-center">
+          <GoldPlayerIcon className="mx-auto h-9 w-9" />
+          {signedInPlayer ? (
+            <>
+              <h1 className="mt-3 text-xl font-bold tracking-[-0.02em] text-[var(--color-text)]">
+                You weren&apos;t in this game, {signedInPlayer.first_name}
+              </h1>
+              <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
+                Only players from {gameweekLabel} can vote.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="mt-3 text-xl font-bold tracking-[-0.02em] text-[var(--color-text)]">
+                Verify to vote
+              </h1>
+              <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
+                One quick text and your vote counts as you. Voting stays anonymous.
+              </p>
+              <button
+                type="button"
+                onClick={() => void requirePlayer("Verify your number to vote.")}
+                className="ui-btn ui-btn-primary mt-4 w-full"
+              >
+                Verify my number
+              </button>
+            </>
+          )}
         </div>
-
-        <TeamVotePicker
-          players={sortedOptions}
-          selectedId={voterId}
-          disabledIds={data.votedVoterIds}
-          disabledLabel="voted"
-          winner={winningSide}
-          onSelect={(id) => {
-            setVoterId(id);
-            setPhase("candidate");
-          }}
-        />
 
         <button
           type="button"
           onClick={() => setSpectating(true)}
           className="ui-btn mt-3 w-full border border-[var(--color-border)] bg-[var(--off-white-green)] text-[var(--color-text)]"
         >
-          I didn&apos;t play
+          {signedInPlayer ? "See the results" : "I didn’t play"}
         </button>
       </div>
     );
@@ -828,7 +747,7 @@ export default function PotmVoteFlow({
       <VoteHero gameDate={gameDate} votingClosed={votingClosed} />
 
       <div className="mb-4 mt-5">
-        <p className="ui-kicker">Step 2 of 2</p>
+        <p className="ui-kicker">Your vote</p>
         <h1 className="mt-1 text-2xl font-bold tracking-[-0.02em] text-[var(--color-text)] sm:text-3xl">
           Who gets your vote{voterName ? `, ${voterName}` : ""}?
         </h1>
@@ -845,15 +764,6 @@ export default function PotmVoteFlow({
           setConfirmOpen(true);
         }}
       />
-
-      <button
-        type="button"
-        onClick={() => setPhase("voter")}
-        className="ui-btn-ghost -ml-2 mt-4 inline-flex items-center gap-1.5 rounded-[8px] px-2 py-1.5 text-sm font-medium"
-      >
-        <BackArrow />
-        Change name
-      </button>
 
       <Modal
         isOpen={confirmOpen}
