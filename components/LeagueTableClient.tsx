@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { OPEN_PLAYER_DRAWER_EVENT } from "@/lib/leagueLinks";
 import useSWR, { preload, useSWRConfig } from "swr";
@@ -68,38 +68,124 @@ function PlusIcon({ className = "" }: { className?: string }) {
 // until it finishes.
 const DRAWER_ANIMATION_MS = 260;
 
-// The GP column is 11% of the table and the five stat columns 58%, so GP
-// takes 11/58 of the pill to stay centred under its own header.
-const GP_SHARE_OF_STATS = `${(11 / 58) * 100}%`;
-
-function LastPlayedOverlay({ playerId, gp }: { playerId: string; gp: number }) {
+// "Last played Sun 29 Nov" over W / L / W% / GD and the toggle column of an
+// open row, ending in the row's close "x". Reads the same cached stats
+// request the drawer makes, so it costs nothing extra.
+function LastPlayedOverlay({ playerId }: { playerId: string }) {
   const { data } = useSWR<PlayerStats>(`/api/players/${playerId}/stats`, fetcher);
   return (
-    <div className="mr-2 flex min-h-8 items-center whitespace-nowrap rounded-full bg-[rgba(15,61,52,0.06)] text-[11px] text-[var(--color-text-secondary)] animate-[ui-fade-in_200ms_ease-out]">
-      <span
-        className="shrink-0 text-center text-xs text-[var(--color-text-secondary)]"
-        style={{ width: GP_SHARE_OF_STATS }}
-      >
-        {gp}
-      </span>
-      <span className="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden px-1.5">
-      {data ? (
-        data.lastPlayedDate ? (
-          <>
-            {/* "Last played" where it fits; just "Played" on narrow phones. */}
-            <span className="hidden min-[380px]:inline">Last played</span>
-            <span className="min-[380px]:hidden">Played</span>
-            <span className="font-semibold text-[var(--color-text)]">
-              {formatShortGameDate(data.lastPlayedDate)}
-            </span>
-          </>
+    <div className="mr-1 flex min-h-8 items-center whitespace-nowrap rounded-full bg-[rgba(15,61,52,0.06)] py-1 pl-2.5 pr-1 text-[11px] text-[var(--color-text-secondary)] animate-[ui-fade-in_200ms_ease-out]">
+      <span className="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden">
+        {data ? (
+          data.lastPlayedDate ? (
+            <>
+              {/* "Last played" where it fits; just "Played" on narrow phones. */}
+              <span className="hidden min-[380px]:inline">Last played</span>
+              <span className="min-[380px]:hidden">Played</span>
+              <span className="font-semibold text-[var(--color-text)]">
+                {formatShortGameDate(data.lastPlayedDate)}
+              </span>
+            </>
+          ) : (
+            "No games yet"
+          )
         ) : (
-          "No games yet"
-        )
-      ) : (
-        <span className="h-3 w-28 animate-pulse rounded bg-[rgba(15,61,52,0.1)]" />
-      )}
+          <span className="h-3 w-24 animate-pulse rounded bg-[rgba(15,61,52,0.1)]" />
+        )}
       </span>
+      {/* The row's "+" turned into "x"; the whole row is the button. */}
+      <span
+        className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[rgba(15,61,52,0.08)] text-[var(--color-text)]"
+        aria-hidden="true"
+      >
+        <PlusIcon className="h-3.5 w-3.5 rotate-45 animate-[ui-plus-to-x_200ms_ease-out]" />
+      </span>
+    </div>
+  );
+}
+
+// How much of the top of the screen is covered by sticky things: the site nav
+// (taller when it wraps on small phones) or the table header, which sticks at
+// 69px. Measured, not hard-coded, for that reason.
+const coveredTop = (fromEl: Element | null) => {
+  const nav = document.querySelector("[data-sticky-nav]");
+  const thead = fromEl?.closest("table")?.querySelector("thead");
+  return Math.max(
+    nav?.getBoundingClientRect().height ?? 0,
+    69 + (thead?.getBoundingClientRect().height ?? 0)
+  );
+};
+
+// While you scroll down an open player's stats, their row has gone off the
+// top. This pins a compact copy just under the table header so you still know
+// whose stats they are, with the "x" to close. It lives inside the drawer's
+// cell and hides as their stats end, so it never follows you down the rest
+// of the table.
+function PinnedPlayerBar({ row, onClose }: { row: LeagueStatRow; onClose: () => void }) {
+  const [pinned, setPinned] = useState(false);
+  const stickyRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLButtonElement | null>(null);
+
+  // Pinned from the moment the real row starts sliding under the sticky
+  // header, until the end of this player's stats reaches the bottom of the
+  // bar (so it never sits over the next row on its way out). Checked once
+  // per frame while scrolling.
+  useEffect(() => {
+    const rowEl = document.getElementById(`league-row-${row.id}`);
+    const cell = stickyRef.current?.parentElement;
+    if (!rowEl || !cell) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const top = coveredTop(rowEl);
+      if (stickyRef.current) stickyRef.current.style.top = `${top}px`;
+      const barHeight = barRef.current?.offsetHeight ?? 48;
+      const rowSlidingUnder = rowEl.getBoundingClientRect().top < top - 1;
+      const statsStillBelow = cell.getBoundingClientRect().bottom > top + barHeight;
+      const next = rowSlidingUnder && statsStillBelow;
+      setPinned((current) => (current === next ? current : next));
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [row.id]);
+
+  return (
+    <div ref={stickyRef} className="sticky z-[5] h-0" style={{ top: 113 }}>
+      <button
+        ref={barRef}
+        type="button"
+        onClick={onClose}
+        tabIndex={pinned ? 0 : -1}
+        aria-hidden={!pinned}
+        aria-label={`Close ${row.name}`}
+        className={`absolute inset-x-0 top-0 flex items-center gap-2 border-b border-[rgba(15,61,52,0.15)] bg-[var(--color-surface-highlight)] py-2 pl-3 text-left shadow-[0_6px_14px_rgba(15,61,52,0.08)] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
+          pinned ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-1 opacity-0"
+        }`}
+      >
+        <PlayerAvatar
+          player={{
+            first_name: row.firstName ?? row.name,
+            last_name: row.lastName ?? "",
+            avatar_url: row.avatarUrl ?? null,
+          }}
+          className="h-7 w-7"
+        />
+        <span className="min-w-0 max-w-[35%] truncate text-xs font-medium text-[var(--color-text)]">
+          {row.name}
+        </span>
+        <span className="min-w-0 flex-1">
+          <LastPlayedOverlay playerId={row.id} />
+        </span>
+      </button>
     </div>
   );
 }
@@ -188,15 +274,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
     const targetTop = () => {
       const row = document.getElementById(`league-row-${scrollRequest.id}`);
       if (!row) return null;
-      // Whatever is stuck to the top covers this much: the site nav (taller
-      // when it wraps on small phones) or the table header, which sticks at
-      // 69px. Measured, not hard-coded, for that reason.
-      const nav = document.querySelector("[data-sticky-nav]");
-      const thead = row.closest("table")?.querySelector("thead");
-      const covered = Math.max(
-        nav?.getBoundingClientRect().height ?? 0,
-        69 + (thead?.getBoundingClientRect().height ?? 0)
-      );
+      const covered = coveredTop(row);
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const top =
         row.getBoundingClientRect().top +
@@ -512,17 +590,16 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                           ) : null}
                         </div>
                       </td>
+                      <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.gp}</td>
                       {isExpanded ? (
                         // While open, the drawer below shows the figures in
-                        // full, so the stat columns give way to one pill: GP,
-                        // still under its own column, then when they last
-                        // played.
+                        // full, so W / L / W% / GD and the toggle give way to
+                        // one pill: when they last played, ending in the "x".
                         <td colSpan={5} className="px-0 py-2.5 align-middle">
-                          <LastPlayedOverlay playerId={row.id} gp={row.gp} />
+                          <LastPlayedOverlay playerId={row.id} />
                         </td>
                       ) : (
                         <>
-                          <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.gp}</td>
                           <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.w}</td>
                           <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">{row.l}</td>
                           <td className="px-2 py-2.5 align-middle text-center text-[var(--color-text-secondary)]">
@@ -531,28 +608,47 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                           <td className={`px-2 py-2.5 align-middle text-center font-medium ${row.goalDifference > 0 ? "text-[var(--color-success)]" : row.goalDifference < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-text-secondary)]"}`}>
                             {row.goalDifference}
                           </td>
+                          {/* Open / close toggle; the whole row is the button. */}
+                          <td className="px-0 py-2.5 align-middle text-center">
+                            <span
+                              className="inline-flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] opacity-70"
+                              aria-hidden="true"
+                            >
+                              {/* Just closed: the "x" spins back into the "+". */}
+                              <PlusIcon
+                                className={`h-3.5 w-3.5 ${
+                                  closingPlayerId === row.id
+                                    ? "animate-[ui-x-to-plus_220ms_ease-out]"
+                                    : ""
+                                }`}
+                              />
+                            </span>
+                          </td>
                         </>
                       )}
-                      {/* Fixed at the row's end: "+" closed, turning into "x"
-                          in the same spot while the drawer is open. */}
-                      <td className="py-2.5 pr-2 align-middle text-center">
-                        <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
-                            isExpanded
-                              ? "bg-[rgba(15,61,52,0.08)] text-[var(--color-text)]"
-                              : "text-[var(--color-text-secondary)] opacity-70"
-                          }`}
-                          aria-hidden="true"
-                        >
-                          <PlusIcon
-                            className={`h-3.5 w-3.5 transition-transform duration-200 ease-out ${isExpanded ? "rotate-45" : "rotate-0"}`}
-                          />
-                        </span>
-                      </td>
                     </tr>
                     {isExpanded || closingPlayerId === row.id ? (
                       <tr className="bg-[var(--color-surface-highlight)]">
                         <td colSpan={8} className="border-b border-[rgba(15,61,52,0.25)] p-0">
+                          {isExpanded ? (
+                            <PinnedPlayerBar
+                              row={row}
+                              onClose={() => {
+                                // Closing from deep in the stats: bring the row
+                                // back under the header first, so the page
+                                // doesn't leave you somewhere else.
+                                const rowEl = document.getElementById(`league-row-${row.id}`);
+                                if (rowEl) {
+                                  window.scrollTo(
+                                    0,
+                                    rowEl.getBoundingClientRect().top + window.scrollY - coveredTop(rowEl)
+                                  );
+                                }
+                                startClosing(row.id);
+                                setExpandedPlayerId(null);
+                              }}
+                            />
+                          ) : null}
                           {/* Height animates via grid rows 0fr <-> 1fr, which
                               (unlike height: auto) can ease smoothly. */}
                           <div

@@ -386,3 +386,35 @@
     animation: none;
   }
 }
+
+/* League: the open row's "x" arrives as the "+" turning a quarter-and-a-bit. */
+@keyframes ui-plus-to-x {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(45deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-[ui-plus-to-x"] {
+    animation: none;
+  }
+}
+
+/* League: a closed row's "+" arrives as the "x" turning back. */
+@keyframes ui-x-to-plus {
+  from {
+    transform: rotate(45deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-[ui-x-to-plus"] {
+    animation: none;
+  }
+}

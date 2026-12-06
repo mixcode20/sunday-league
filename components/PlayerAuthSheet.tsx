@@ -888,9 +888,6 @@ export default function PlayerAuthSheet({
               myGameEntry || joinedSlot ? (
                 <p className="mt-3 text-center text-sm font-semibold text-[var(--color-success)]">
                   You&apos;re in for {formatShortGameweekDate(openGame.game_date)}
-                  {(myGameEntry?.position ?? joinedSlot) !== null
-                    ? ` · slot ${myGameEntry?.position ?? joinedSlot}`
-                    : ""}
                 </p>
               ) : (
                 <button

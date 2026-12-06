@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/swr";
 import Modal from "@/components/Modal";
@@ -59,8 +59,8 @@ function FormTile({
     <button
       type="button"
       onClick={onClick}
-      className="flex shrink-0 flex-col overflow-hidden rounded-[3px] active:opacity-70"
-      style={{ width: 25, height: 38, border: "1px solid var(--color-text-secondary)" }}
+      className="flex w-full flex-col overflow-hidden rounded-[3px] active:opacity-70"
+      style={{ height: 38, border: "1px solid var(--color-text-secondary)" }}
     >
       <div
         className="flex items-center justify-center text-[11px] font-bold leading-none text-white"
@@ -242,8 +242,99 @@ function GameweekDetail({ entry }: { entry: PlayerFormEntry }) {
   );
 }
 
-// Roughly how many 25px form tiles fit across the drawer before it scrolls.
-const FORM_TILES_VISIBLE = 10;
+// The form strip is as wide as the PPG trend line below and scrolls
+// sideways. It opens on the newest games and renders older ones in batches
+// as you scroll back, so long careers don't build every tile up front.
+const FORM_BATCH = 10;
+const FORM_TILE_W = 25;
+
+function FormStrip({
+  form,
+  onSelect,
+}: {
+  form: PlayerFormEntry[];
+  onSelect: (index: number) => void;
+}) {
+  const [visible, setVisible] = useState(Math.min(FORM_BATCH, form.length));
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const widthBeforeLoad = useRef<number | null>(null);
+
+  // Open on the newest end (the right).
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, []);
+
+  // Older tiles are added on the left; keep the view where it was rather
+  // than letting it jump by the width of the new batch.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || widthBeforeLoad.current === null) return;
+    el.scrollLeft += el.scrollWidth - widthBeforeLoad.current;
+    widthBeforeLoad.current = null;
+  }, [visible]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el || visible >= form.length) return;
+    if (el.scrollLeft < FORM_TILE_W * 3) {
+      widthBeforeLoad.current = el.scrollWidth;
+      setVisible((count) => Math.min(count + FORM_BATCH, form.length));
+    }
+  };
+
+  const hasOlder = visible < form.length;
+  // form is newest first; show the newest `visible`, oldest on the left.
+  const shown = form
+    .slice(0, visible)
+    .map((entry, index) => ({ entry, index }))
+    .reverse();
+
+  return (
+    <div
+      ref={scrollRef}
+      onScroll={handleScroll}
+      className="flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
+      style={{
+        scrollbarWidth: "none",
+        // Fade the left edge while there's more to scroll back to.
+        maskImage: hasOlder || visible > 6 ? "linear-gradient(to right, transparent, #000 13px)" : undefined,
+        WebkitMaskImage: hasOlder || visible > 6 ? "linear-gradient(to right, transparent, #000 13px)" : undefined,
+      }}
+    >
+      {shown.map(({ entry, index }) => (
+        <div key={index} className="shrink-0" style={{ width: FORM_TILE_W }}>
+          <FormTile result={entry.result} team={entry.team} onClick={() => onSelect(index)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Longest run of wins, from the full form list (newest first).
+const longestWinStreak = (form: PlayerFormEntry[]) => {
+  let best = 0;
+  let run = 0;
+  for (const entry of form) {
+    run = entry.result === "w" ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  return best;
+};
+
+function BestStreak({ wins, unbeaten }: { wins: number; unbeaten: number }) {
+  return (
+    <div>
+      <p className={KICKER}>Best streak</p>
+      <p className="mt-1 text-[20px] font-semibold leading-none tracking-[-0.03em] text-[var(--color-text)]">
+        {wins} <span className="text-[13px] font-semibold text-[var(--color-text-secondary)]">{wins === 1 ? "win" : "wins"}</span>
+      </p>
+      {unbeaten > wins ? (
+        <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">{unbeaten} unbeaten</p>
+      ) : null}
+    </div>
+  );
+}
 
 const KICKER = "text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]";
 
@@ -362,18 +453,18 @@ function PlayerDrawerPreview({ row, ppgRank }: { row: LeagueStatRow; ppgRank?: n
 
       <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
       <Card>
-        <div className="flex gap-1">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div
-              key={i}
-              className="animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]"
-              style={{ width: 25, height: 38 }}
-            />
-          ))}
-        </div>
-        <div className="my-3 h-px bg-[rgba(15,61,52,0.08)]" />
-        <div className="flex items-center gap-4">
-          <div className="shrink-0">
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-4">
+          <div>
+            <p className={KICKER}>Best streak</p>
+            <div className="mt-1 h-5 w-14 animate-pulse rounded bg-[rgba(15,61,52,0.1)]" />
+          </div>
+          <div className="grid grid-cols-5 gap-1">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-[38px] animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]" />
+            ))}
+          </div>
+          <div className="col-span-2 my-3 h-px bg-[rgba(15,61,52,0.08)]" />
+          <div>
             <p className={KICKER}>Points per game</p>
             <div className="mt-1 flex items-center gap-2">
               <p className="text-[20px] font-semibold leading-none tracking-[-0.03em] text-[var(--color-text)]">
@@ -382,7 +473,7 @@ function PlayerDrawerPreview({ row, ppgRank }: { row: LeagueStatRow; ppgRank?: n
               <RankBadge {...wordRankBadge(ppgRank)} />
             </div>
           </div>
-          <div className="h-11 min-w-0 flex-1 animate-pulse rounded bg-[rgba(15,61,52,0.08)]" />
+          <div className="h-11 min-w-0 animate-pulse rounded bg-[rgba(15,61,52,0.08)]" />
         </div>
       </Card>
     </>
@@ -482,30 +573,12 @@ export default function PlayerDrawer({
   totalGdRank?: number;
 }) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [scrollRatio, setScrollRatio] = useState(0);
-  const formScrollRef = useRef<HTMLDivElement>(null);
-
-  const handleFormScroll = () => {
-    const el = formScrollRef.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    setScrollRatio(max > 0 ? el.scrollLeft / max : 0);
-  };
 
   const { data, isLoading } = useSWR<PlayerStats>(
     `/api/players/${playerId}/stats`,
     fetcher
   );
 
-  const formCount = data?.form.length ?? 0;
-  // Form runs oldest -> newest, so open scrolled to the newest end.
-  useEffect(() => {
-    const el = formScrollRef.current;
-    if (!el || formCount === 0) return;
-    // Assigning scrollLeft fires a scroll event, so handleFormScroll keeps the
-    // progress indicator in sync without setting state here.
-    el.scrollLeft = el.scrollWidth;
-  }, [formCount]);
 
   if (isLoading || !data) {
     // Paint what the league row already knows; the rest streams in behind it.
@@ -576,51 +649,21 @@ export default function PlayerDrawer({
         </div>
       </Card>
 
-      {/* Form, then points per game, as two rows of one card */}
+      {/* Two rows on one grid, so the form tiles line up with the PPG trend:
+          best streak | last 5 games, then points per game | trend line. */}
       <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
       <Card>
-        {data.form.length === 0 ? (
-          <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>
-        ) : (
-          <>
-            <div
-              ref={formScrollRef}
-              onScroll={handleFormScroll}
-              className="flex gap-1 overflow-x-auto [&::-webkit-scrollbar]:hidden"
-              style={{ scrollbarWidth: "none" }}
-            >
-              {data.form
-                .map((entry, i) => ({ entry, i }))
-                .reverse()
-                .map(({ entry, i }) => (
-                  <FormTile
-                    key={i}
-                    result={entry.result}
-                    team={entry.team}
-                    onClick={() => setSelectedIndex(i)}
-                  />
-                ))}
-            </div>
-            {data.form.length > FORM_TILES_VISIBLE && (
-              <div className="pt-2">
-                <div className="h-[2px] w-full overflow-hidden rounded-full bg-[rgba(15,61,52,0.08)]">
-                  <div
-                    className="h-full w-2/5 rounded-full bg-[rgba(15,61,52,0.2)]"
-                    style={{
-                      transform: `translateX(${scrollRatio * 150}%)`,
-                      transition: "transform 60ms linear",
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-          </>
-        )}
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-4">
+          <BestStreak wins={longestWinStreak(data.form)} unbeaten={data.longestUnbeaten} />
+          {data.form.length === 0 ? (
+            <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>
+          ) : (
+            <FormStrip form={data.form} onSelect={setSelectedIndex} />
+          )}
 
-        <div className="my-3 h-px bg-[rgba(15,61,52,0.08)]" />
+          <div className="col-span-2 my-3 h-px bg-[rgba(15,61,52,0.08)]" />
 
-        <div className="flex items-center gap-4">
-          <div className="shrink-0">
+          <div>
             <p className={KICKER}>Points per game</p>
             <div className="mt-1 flex items-center gap-2">
               <p className="text-[20px] font-semibold leading-none tracking-[-0.03em] text-[var(--color-text)]">
@@ -629,7 +672,7 @@ export default function PlayerDrawer({
               <RankBadge {...wordRankBadge(ppgRank)} />
             </div>
           </div>
-          <div className="h-11 min-w-0 flex-1">
+          <div className="h-11 min-w-0">
             <PpgSparkline data={data.ppgTrend} />
           </div>
         </div>
