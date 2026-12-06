@@ -131,9 +131,6 @@ function PostMatchReportCard({ report }: { report: PostMatchReport }) {
           ))}
         </ul>
       ) : null}
-      <p className="mt-3 text-[11px] italic text-[var(--color-text-secondary)]">
-        Checked against the pre-match things to watch.
-      </p>
     </div>
   );
 }

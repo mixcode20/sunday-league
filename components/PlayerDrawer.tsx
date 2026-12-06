@@ -14,11 +14,6 @@ import type {
   PlayerStats,
 } from "@/lib/types";
 
-const BAR_W = 270;
-const DARK_FULL_PX = 66;
-const WHITE_FULL_PX = 72;
-const NUM_PX = 24;
-
 const FORM_W = 5 * 25 + 4 * 4; // 141px — exactly 5 tiles
 
 const RESULT_BG: Record<"w" | "l" | "d", string> = {
@@ -73,60 +68,28 @@ function FormTile({
   );
 }
 
-function TeamPicksBar({ darks, whites }: { darks: number; whites: number }) {
-  const total = darks + whites;
-  if (total === 0) {
-    return <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>;
-  }
-
-  const darkPct = Math.round((darks / total) * 100);
-  const whitePct = 100 - darkPct;
-  const darkPx = (BAR_W * darkPct) / 100;
-  const whitePx = BAR_W - darkPx;
-
-  const showDarkFull = darkPx >= DARK_FULL_PX;
-  const showDarkNum = !showDarkFull && darkPx >= NUM_PX;
-  const showWhiteFull = whitePx >= WHITE_FULL_PX;
-  const showWhiteNum = !showWhiteFull && whitePx >= NUM_PX;
-
-  const darkPad = darkPx >= 40 ? "pl-[5px] pr-[9px]" : "px-[4px]";
-  const whitePad = whitePx >= 40 ? "pl-[9px] pr-[5px]" : "px-[4px]";
-
+// Which side they're usually picked for, as a mini split in the record row.
+function TeamPicksMini({ darks, whites }: { darks: number; whites: number }) {
+  const darkPct = Math.round((darks / (darks + whites)) * 100);
   return (
-    <div className="flex h-[26px] w-full overflow-hidden rounded-[6px]">
-      {darkPct > 0 && (
-        <div
-          className={`flex shrink-0 items-center justify-end overflow-hidden ${darkPad}`}
-          style={{ width: `${darkPct}%`, background: "var(--color-primary-dark)" }}
-        >
-          {showDarkFull ? (
-            <span className="whitespace-nowrap text-[11px] font-semibold text-white">
-              Darks · {darkPct}%
-            </span>
-          ) : showDarkNum ? (
-            <span className="whitespace-nowrap text-[11px] font-semibold text-white">
-              {darkPct}%
-            </span>
-          ) : null}
-        </div>
-      )}
-      {whitePct > 0 && (
-        <div
-          className={`flex shrink-0 items-center justify-start overflow-hidden ${whitePad}`}
-          style={{ width: `${whitePct}%`, background: "#ffffff" }}
-        >
-          {showWhiteFull ? (
-            <span className="whitespace-nowrap text-[11px] font-semibold text-[var(--color-primary-dark)]">
-              White {whitePct}%
-            </span>
-          ) : showWhiteNum ? (
-            <span className="whitespace-nowrap text-[11px] font-semibold text-[var(--color-primary-dark)]">
-              {whitePct}%
-            </span>
-          ) : null}
-        </div>
-      )}
-    </div>
+    <span
+      className="flex items-center gap-1.5 text-[10px] font-semibold tabular-nums text-[var(--color-text-secondary)]"
+      title={`Picked for Darks ${darks} times, Whites ${whites} times`}
+    >
+      <span className="inline-flex items-center gap-1">
+        <span className="h-2 w-2 rounded-[2px] bg-[var(--color-primary-dark)]" aria-hidden="true" />
+        <span className="sr-only">Darks</span>
+        {darkPct}%
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="h-2 w-2 rounded-[2px] border border-[rgba(15,61,52,0.3)] bg-white"
+          aria-hidden="true"
+        />
+        <span className="sr-only">Whites</span>
+        {100 - darkPct}%
+      </span>
+    </span>
   );
 }
 
@@ -482,7 +445,18 @@ function PlayerDrawerPreview({ row, ppgRank }: { row: LeagueStatRow; ppgRank?: n
 
 // One neutral, softly bordered bar for games played. Row one is the total;
 // row two, inside the same frame, is the W / D / L split in proportion.
-function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
+function RecordBar({
+  w,
+  d,
+  l,
+  picks,
+}: {
+  w: number;
+  d: number;
+  l: number;
+  /** Times picked for each side; shown as a mini split on the right. */
+  picks?: { darks: number; whites: number };
+}) {
   const total = w + d + l;
   if (total === 0) {
     return <p className="text-[11px] text-[var(--color-text-secondary)]">No data</p>;
@@ -494,12 +468,15 @@ function RecordBar({ w, d, l }: { w: number; d: number; l: number }) {
   ];
   return (
     <div className="w-full rounded-[8px] border border-[rgba(15,61,52,0.12)] bg-[var(--off-white-green)] p-[3px]">
-      <p className="px-2 pb-1.5 pt-1 text-[11px] font-bold text-[var(--color-text)]">
-        {total}{" "}
-        <span className="font-semibold text-[var(--color-text-secondary)]">
-          {total === 1 ? "game played" : "games played"}
-        </span>
-      </p>
+      <div className="flex items-center justify-between gap-2 px-2 pb-1.5 pt-1">
+        <p className="text-[11px] font-bold text-[var(--color-text)]">
+          {total}{" "}
+          <span className="font-semibold text-[var(--color-text-secondary)]">
+            {total === 1 ? "game played" : "games played"}
+          </span>
+        </p>
+        {picks && picks.darks + picks.whites > 0 ? <TeamPicksMini {...picks} /> : null}
+      </div>
       <div className="flex h-[26px] w-full overflow-hidden rounded-[5px]">
       {segments.map((segment) =>
         segment.count === 0 ? null : (
@@ -611,9 +588,6 @@ export default function PlayerDrawer({
 
   const selectedEntry = selectedIndex !== null ? data.form[selectedIndex] ?? null : null;
 
-  const showTeamWinRates =
-    data.darkWinRate !== null && data.whitesWinRate !== null;
-
   const winRate = data.gamesPlayed > 0 ? data.record.w / data.gamesPlayed : null;
   const totalGd = data.goalsFor - data.goalsAgainst;
 
@@ -622,7 +596,12 @@ export default function PlayerDrawer({
       {/* Record */}
       {/* No "Record" label: the games-played bar heads the drawer. */}
       <Card>
-        <RecordBar w={data.record.w} d={data.record.d} l={data.record.l} />
+        <RecordBar
+          w={data.record.w}
+          d={data.record.d}
+          l={data.record.l}
+          picks={data.teamPicks}
+        />
         <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
           <Stat
             value={winRate !== null ? `${Math.round(winRate * 100)}%` : "-"}
@@ -777,28 +756,6 @@ export default function PlayerDrawer({
           </div>
         </div>
       )}
-
-      {/* Team picks */}
-      <SectionHeader label="Team picks" className="mt-7" />
-      <div className="mt-1.5">
-        <TeamPicksBar darks={data.teamPicks.darks} whites={data.teamPicks.whites} />
-        {showTeamWinRates && (
-          <div className="mt-1.5 flex items-baseline justify-between text-[11px] text-[var(--color-text-secondary)]">
-            <span>
-              <span className="font-semibold text-[var(--color-text)]">
-                {Math.round(data.darkWinRate! * 100)}%
-              </span>{" "}
-              won
-            </span>
-            <span>
-              <span className="font-semibold text-[var(--color-text)]">
-                {Math.round(data.whitesWinRate! * 100)}%
-              </span>{" "}
-              won
-            </span>
-          </div>
-        )}
-      </div>
 
       <div className="pb-3" />
 

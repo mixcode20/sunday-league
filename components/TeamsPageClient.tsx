@@ -8,7 +8,6 @@ const CreateGameweek = dynamic(() => import("@/components/CreateGameweek"), {
   ssr: false,
 });
 import GameweekInfoStrip from "@/components/GameweekInfoStrip";
-import MatchPreviewDrawer from "@/components/MatchPreviewDrawer";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import TeamsClient from "@/components/TeamsClient";
 import TeamsReadOnly from "@/components/TeamsReadOnly";
@@ -83,19 +82,6 @@ export default function TeamsPageClient({
   const players = useMemo(() => data?.players ?? [], [data?.players]);
   const gameFormat = data?.gameweek?.format ?? null;
 
-  // The match preview only appears once both sides are picked (4+ each).
-  // The key changes with the line-ups, so moving a player re-predicts.
-  const teamsKey = useMemo(() => {
-    const side = (team: string) =>
-      entries
-        .filter((entry) => entry.team === team)
-        .map((entry) => entry.player_id)
-        .sort();
-    const darks = side("darks");
-    const whites = side("whites");
-    if (darks.length < 4 || whites.length < 4) return null;
-    return `${darks.join(".")}~${whites.join(".")}`;
-  }, [entries]);
   const { main: mainCount, subs: subsCount } = useMemo(() => {
     const { positionMap } = buildEntryPositionMap(entries);
     return getSlotCounts(positionMap, capacityForFormat(gameFormat));
@@ -168,9 +154,6 @@ export default function TeamsPageClient({
       ) : (
         <TeamsReadOnly entries={entries} />
       )}
-      {gameweek.status === "open" && teamsKey ? (
-        <MatchPreviewDrawer gameweekId={gameweek.id} teamsKey={teamsKey} />
-      ) : null}
     </div>
   );
 }
