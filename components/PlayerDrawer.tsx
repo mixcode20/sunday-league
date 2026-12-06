@@ -341,20 +341,9 @@ function SectionHeader({
   );
 }
 
-// The rule between form and points per game, labelled at each end.
-function FormDivider() {
+function Card({ children }: { children: React.ReactNode }) {
   return (
-    <div className="col-span-2 my-3 flex items-center gap-2">
-      <p className={KICKER}>Form</p>
-      <span className="h-px flex-1 bg-[rgba(15,61,52,0.08)]" aria-hidden="true" />
-      <p className="text-[10px] text-[var(--color-text-secondary)]">oldest → latest</p>
-    </div>
-  );
-}
-
-function Card({ children, className = "mt-1.5" }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={`${className} rounded-[8px] border border-[rgba(31,122,99,0.14)] bg-white p-3`}>
+    <div className="mt-1.5 rounded-[8px] border border-[rgba(31,122,99,0.14)] bg-white p-3">
       {children}
     </div>
   );
@@ -383,11 +372,9 @@ function Stat({
   badge,
   badgeClass,
   badgeStyle,
-  align = "left",
 }: {
   value: string;
   label: string;
-  align?: "left" | "right";
   topLabel?: string;
   labelTone?: "kicker" | "caption";
   valueClass?: string;
@@ -396,17 +383,13 @@ function Stat({
   badgeStyle?: React.CSSProperties;
 }) {
   return (
-    <div className={`px-3 first:pl-0 last:pr-0 ${align === "right" ? "text-right" : ""}`}>
+    <div className="px-3 first:pl-0 last:pr-0">
       {topLabel ? (
         <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">
           {topLabel}
         </p>
       ) : null}
-      <div
-        className={`flex items-center gap-2 ${topLabel ? "mt-1" : ""} ${
-          align === "right" ? "justify-end" : ""
-        }`}
-      >
+      <div className={`flex items-center gap-2 ${topLabel ? "mt-1" : ""}`}>
         <p
           className={`font-semibold tracking-[-0.03em] ${
             topLabel ? "text-[20px] leading-none" : "text-[17px]"
@@ -443,14 +426,15 @@ function PlayerDrawerPreview({ row, ppgRank }: { row: LeagueStatRow; ppgRank?: n
         <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
           <Stat
             value={row.gp > 0 ? `${Math.round(row.winPct)}%` : "-"}
-            label="Win rate" align="right"
+            label="Win rate"
           />
-          <Stat value="-" label="Biggest win" align="right" />
-          <Stat value="-" label="Heaviest loss" align="right" />
+          <Stat value="-" label="Biggest win" />
+          <Stat value="-" label="Heaviest loss" />
         </div>
       </Card>
 
-      <Card className="mt-3">
+      <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
+      <Card>
         <div className="grid grid-cols-[auto_1fr] items-center gap-x-4">
           <div>
             <p className={KICKER}>Best streak</p>
@@ -461,7 +445,7 @@ function PlayerDrawerPreview({ row, ppgRank }: { row: LeagueStatRow; ppgRank?: n
               <div key={i} className="h-[38px] animate-pulse rounded-[3px] bg-[rgba(15,61,52,0.12)]" />
             ))}
           </div>
-          <FormDivider />
+          <div className="col-span-2 my-3 h-px bg-[rgba(15,61,52,0.08)]" />
           <div>
             <p className={KICKER}>Points per game</p>
             <div className="mt-1 flex items-center gap-2">
@@ -640,7 +624,7 @@ export default function PlayerDrawer({
         <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
           <Stat
             value={winRate !== null ? `${Math.round(winRate * 100)}%` : "-"}
-            label="Win rate" align="right"
+            label="Win rate"
           />
           <Stat
             value={
@@ -648,7 +632,7 @@ export default function PlayerDrawer({
                 ? `${data.biggestWin.goalsFor}–${data.biggestWin.goalsAgainst}`
                 : "-"
             }
-            label="Biggest win" align="right"
+            label="Biggest win"
             valueClass={data.biggestWin ? "text-[var(--color-success)]" : undefined}
           />
           <Stat
@@ -657,7 +641,7 @@ export default function PlayerDrawer({
                 ? `${data.heaviestDefeat.goalsFor}–${data.heaviestDefeat.goalsAgainst}`
                 : "-"
             }
-            label="Heaviest loss" align="right"
+            label="Heaviest loss"
             valueClass={data.heaviestDefeat ? "text-[var(--color-danger)]" : undefined}
           />
         </div>
@@ -665,7 +649,8 @@ export default function PlayerDrawer({
 
       {/* Two rows on one grid, so the form tiles line up with the PPG trend:
           best streak | last 5 games, then points per game | trend line. */}
-      <Card className="mt-3">
+      <SectionHeader label="Form" meta="oldest → latest" className="mt-4" />
+      <Card>
         <div className="grid grid-cols-[auto_1fr] items-center gap-x-4">
           <BestStreak wins={longestWinStreak(data.form)} unbeaten={data.longestUnbeaten} />
           {data.form.length === 0 ? (
@@ -674,7 +659,7 @@ export default function PlayerDrawer({
             <FormStrip form={data.form} onSelect={setSelectedIndex} />
           )}
 
-          <FormDivider />
+          <div className="col-span-2 my-3 h-px bg-[rgba(15,61,52,0.08)]" />
 
           <div>
             <p className={KICKER}>Points per game</p>
@@ -692,10 +677,8 @@ export default function PlayerDrawer({
       </Card>
 
       {/* Goals per game */}
-      <Card className="mt-3">
-        <p className="mb-2.5 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-          Goals per game
-        </p>
+      <SectionHeader label="Goals per game" className="mt-4" />
+      <Card>
         <div className="grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
           <Stat
             topLabel="Scored"
