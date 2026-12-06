@@ -119,49 +119,29 @@ const coveredTop = (fromEl: Element | null) => {
 // While you scroll down an open player's stats, their row has gone off the
 // top. This pins a compact copy just under the table header so you still know
 // whose stats they are, with the "x" to close. It lives inside the drawer's
-// cell and hides as their stats end, so it never follows you down the rest
-// of the table.
+// cell, so it unpins when their stats end and never follows you down the
+// rest of the table.
 function PinnedPlayerBar({ row, onClose }: { row: LeagueStatRow; onClose: () => void }) {
   const [pinned, setPinned] = useState(false);
   const stickyRef = useRef<HTMLDivElement | null>(null);
-  const barRef = useRef<HTMLButtonElement | null>(null);
 
-  // Pinned from the moment the real row starts sliding under the sticky
-  // header, until the end of this player's stats reaches the bottom of the
-  // bar (so it never sits over the next row on its way out). Checked once
-  // per frame while scrolling.
   useEffect(() => {
     const rowEl = document.getElementById(`league-row-${row.id}`);
-    const cell = stickyRef.current?.parentElement;
-    if (!rowEl || !cell) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const top = coveredTop(rowEl);
-      if (stickyRef.current) stickyRef.current.style.top = `${top}px`;
-      const barHeight = barRef.current?.offsetHeight ?? 48;
-      const rowSlidingUnder = rowEl.getBoundingClientRect().top < top - 1;
-      const statsStillBelow = cell.getBoundingClientRect().bottom > top + barHeight;
-      const next = rowSlidingUnder && statsStillBelow;
-      setPinned((current) => (current === next ? current : next));
-    };
-    const onScroll = () => {
-      if (!frame) frame = window.requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
+    if (!rowEl) return;
+    const top = coveredTop(rowEl);
+    if (stickyRef.current) stickyRef.current.style.top = `${top}px`;
+    // "Pinned" once the real row has slid up under the sticky header.
+    const observer = new IntersectionObserver(
+      ([entry]) => setPinned(!entry.isIntersecting && entry.boundingClientRect.top < top),
+      { rootMargin: `-${Math.round(top)}px 0px 0px 0px` }
+    );
+    observer.observe(rowEl);
+    return () => observer.disconnect();
   }, [row.id]);
 
   return (
     <div ref={stickyRef} className="sticky z-[5] h-0" style={{ top: 113 }}>
       <button
-        ref={barRef}
         type="button"
         onClick={onClose}
         tabIndex={pinned ? 0 : -1}
