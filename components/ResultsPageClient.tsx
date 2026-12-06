@@ -184,12 +184,11 @@ export default function ResultsPageClient({
   useEffect(() => {
     if (!data) return;
 
-    if (data.olderId) {
-      preload(`/api/results/overview?gameweekId=${data.olderId}`, fetcher);
-    }
-
-    if (data.newerId) {
-      preload(`/api/results/overview?gameweekId=${data.newerId}`, fetcher);
+    // Warm both neighbours, results and prediction, so the arrows feel instant.
+    for (const id of [data.olderId, data.newerId]) {
+      if (!id) continue;
+      preload(`/api/results/overview?gameweekId=${id}`, fetcher);
+      preload(`/api/gameweeks/${id}/prediction`, fetcher);
     }
   }, [data]);
 

@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getPotmPlaces, isPotmVotingClosed } from "@/lib/potm";
+import { fetchVotedPlayerIds, isPotmVotingClosed, potmPlacesFromVotes } from "@/lib/potm";
 import type { ResultsOverview } from "@/lib/types";
 import { normalizePlayerJoin } from "@/lib/utils";
 
@@ -39,7 +39,8 @@ export const getResultsOverview = async (
     };
   }
 
-  const [{ data: older }, { data: newer }, { data: entries }, votingClosed] =
+  const potmClient = supabase as Parameters<typeof fetchVotedPlayerIds>[0];
+  const [{ data: older }, { data: newer }, { data: entries }, votingClosed, potmVotes] =
     await Promise.all([
       supabase
         .from("gameweeks")
@@ -63,14 +64,11 @@ export const getResultsOverview = async (
         .eq("gameweek_id", currentGameweek.id)
         .order("team", { ascending: true })
         .order("position", { ascending: true }),
-      isPotmVotingClosed(supabase, currentGameweek.game_date),
+      isPotmVotingClosed(potmClient, currentGameweek.game_date),
+      fetchVotedPlayerIds(potmClient, currentGameweek.id),
     ]);
 
-  const potmPlaces = await getPotmPlaces(
-    supabase as Parameters<typeof getPotmPlaces>[0],
-    currentGameweek.id,
-    votingClosed
-  );
+  const potmPlaces = potmPlacesFromVotes(potmVotes, votingClosed);
 
   return {
     currentGameweek,

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import PotmVoteFlow from "@/components/PotmVoteFlow";
+import { getSession } from "@/lib/auth/session";
 import { isPotmVotingClosed } from "@/lib/potm";
 import { supabaseServer } from "@/lib/supabase";
 import { formatGameweekDate } from "@/lib/utils";
@@ -42,7 +43,13 @@ export default async function VotePage({
     );
   }
 
-  const votingClosed = await isPotmVotingClosed(supabase, gameweek.game_date);
+  // Side by side: the voting window, who's signed in (so the tally fetch
+  // doesn't wait on /api/auth/me) and next week's game for the "I'm in" CTA.
+  const [votingClosed, session, { data: openGame }] = await Promise.all([
+    isPotmVotingClosed(supabase, gameweek.game_date),
+    getSession(),
+    supabase.from("gameweeks").select("game_date").eq("status", "open").maybeSingle(),
+  ]);
 
   return (
     <PotmVoteFlow
@@ -52,6 +59,8 @@ export default async function VotePage({
       darksScore={gameweek.darks_score}
       whitesScore={gameweek.whites_score}
       votingClosed={votingClosed}
+      initialPlayerId={session?.player?.id ?? null}
+      openGameDate={openGame?.game_date ?? null}
     />
   );
 }

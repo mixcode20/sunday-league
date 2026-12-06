@@ -12,7 +12,7 @@ import { formatShortGameweekDate } from "@/lib/utils";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import { usePlayerAuth } from "@/components/PlayerAuthProvider";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
-import type { GameLive, PotmOverview, PotmVoterAuditEntry } from "@/lib/types";
+import type { PotmOverview, PotmVoterAuditEntry } from "@/lib/types";
 
 type PotmVoteFlowProps = {
   gameweekId: string;
@@ -21,6 +21,10 @@ type PotmVoteFlowProps = {
   darksScore: number | null;
   whitesScore: number | null;
   votingClosed: boolean;
+  /** The signed-in player as the server saw it, to start the tally fetch early. */
+  initialPlayerId: string | null;
+  /** Next week's game date, for the "I'm in" CTA. null when none is open. */
+  openGameDate: string | null;
 };
 
 function RadioDot({ checked, isDark }: { checked: boolean; isDark: boolean }) {
@@ -431,6 +435,8 @@ export default function PotmVoteFlow({
   darksScore,
   whitesScore,
   votingClosed,
+  initialPlayerId,
+  openGameDate,
 }: PotmVoteFlowProps) {
   const { me, player: signedInPlayer, requirePlayer, refreshMe } = usePlayerAuth();
   const [votedId, setVotedId] = useState<string | null>(null);
@@ -446,19 +452,18 @@ export default function PotmVoteFlow({
 
   // The voter is the signed-in player; the server reads it from the session.
   // Their id goes in the key only so SWR refetches when they sign in or out.
+  // Until /api/auth/me answers, trust the server's read of the session, so
+  // the tally fetch starts straight away with the same key it will end on.
+  const tallyVoterId = me === undefined ? initialPlayerId : (signedInPlayer?.id ?? null);
   const query = new URLSearchParams();
-  if (signedInPlayer) query.set("as", signedInPlayer.id);
+  if (tallyVoterId) query.set("as", tallyVoterId);
   if (spectating) query.set("spectate", "true");
   const queryString = query.toString();
 
   const { data, isLoading, mutate } = useSWR<PotmOverview>(
-    me ? `/api/gameweeks/${gameweekId}/potm${queryString ? `?${queryString}` : ""}` : null,
+    `/api/gameweeks/${gameweekId}/potm${queryString ? `?${queryString}` : ""}`,
     fetcher
   );
-
-  // Next week's game (same cache as the game page), for the "I'm in" CTA.
-  const { data: live } = useSWR<GameLive>("/api/game/overview", fetcher);
-  const openGame = live?.openGameweek ?? null;
 
   if (me === undefined || isLoading || !data) {
     return (
@@ -687,19 +692,19 @@ export default function PotmVoteFlow({
 
         {/* Side by side, with room below for mobile browser bars. */}
         <div className="mt-5 mb-[calc(env(safe-area-inset-bottom)+40px)] grid grid-cols-2 gap-2">
-          {openGame ? (
+          {openGameDate ? (
             <Link
               href="/"
               className="flex items-center justify-between gap-1 whitespace-nowrap rounded-[8px] bg-[var(--color-primary-dark)] px-3 py-3.5 text-[13px] font-semibold text-white"
             >
-              I&apos;m in for {formatShortGameweekDate(openGame.game_date)}
+              I&apos;m in for {formatShortGameweekDate(openGameDate)}
               <ChevronRightIcon />
             </Link>
           ) : null}
           <Link
             href="/league"
             className={`flex items-center justify-between gap-1 whitespace-nowrap rounded-[8px] bg-[var(--off-white-green)] px-3 py-3.5 text-[13px] font-semibold text-[var(--color-text)] ${
-              openGame ? "" : "col-span-2"
+              openGameDate ? "" : "col-span-2"
             }`}
           >
             Full league table

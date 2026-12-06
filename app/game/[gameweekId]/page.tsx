@@ -1,6 +1,6 @@
 import TeamsReadOnly from "@/components/TeamsReadOnly";
 import { supabaseServer } from "@/lib/supabase";
-import { getPotmPlaces, isPotmVotingClosed } from "@/lib/potm";
+import { getPotmPlaces } from "@/lib/potm";
 import { formatDate, getGameweekWinner, normalizePlayerJoin, winnerLabel } from "@/lib/utils";
 
 export default async function GameDetailPage({
@@ -38,11 +38,7 @@ export default async function GameDetailPage({
   const normalizedEntries = (entries ?? []).map(normalizePlayerJoin);
   const potmPlaces =
     gameweek.status === "locked"
-      ? await getPotmPlaces(
-          supabase,
-          gameweek.id,
-          await isPotmVotingClosed(supabase, gameweek.game_date)
-        )
+      ? await getPotmPlaces(supabase, gameweek.id, gameweek.game_date)
       : {};
   const winner = getGameweekWinner(gameweek);
   const hasScore =

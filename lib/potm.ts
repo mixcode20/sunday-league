@@ -50,25 +50,29 @@ export const formatPotmClosesLabel = (closesAt: Date, now = new Date()): string 
 
 export type PotmPlace = 1 | 2;
 
-/**
- * Crowned POTM places for a gameweek, once voting has closed: 1 for the
- * most votes, 2 for the next highest count. Ties share a place. Empty while
- * voting is still open or nobody voted.
- */
-export const getPotmPlaces = async (
+export const fetchVotedPlayerIds = async (
   supabase: ReturnType<typeof supabaseServer>,
-  gameweekId: string,
-  votingClosed: boolean
-): Promise<Record<string, PotmPlace>> => {
-  if (!votingClosed) return {};
-  const { data: votes } = await supabase
+  gameweekId: string
+): Promise<string[]> => {
+  const { data } = await supabase
     .from("potm_votes")
     .select("voted_player_id")
     .eq("gameweek_id", gameweekId);
+  return (data ?? []).map((vote) => vote.voted_player_id as string);
+};
+
+/**
+ * Crowned POTM places from a gameweek's votes, once voting has closed: 1 for
+ * the most votes, 2 for the next highest count. Ties share a place. Empty
+ * while voting is still open or nobody voted.
+ */
+export const potmPlacesFromVotes = (
+  votedPlayerIds: string[],
+  votingClosed: boolean
+): Record<string, PotmPlace> => {
+  if (!votingClosed) return {};
   const counts = new Map<string, number>();
-  for (const vote of votes ?? []) {
-    counts.set(vote.voted_player_id, (counts.get(vote.voted_player_id) ?? 0) + 1);
-  }
+  for (const id of votedPlayerIds) counts.set(id, (counts.get(id) ?? 0) + 1);
   const levels = [...new Set(counts.values())].sort((a, b) => b - a).slice(0, 2);
   const places: Record<string, PotmPlace> = {};
   for (const [playerId, count] of counts) {
@@ -76,4 +80,17 @@ export const getPotmPlaces = async (
     if (index === 0 || index === 1) places[playerId] = (index + 1) as PotmPlace;
   }
   return places;
+};
+
+/** Votes and the voting window fetched side by side: one round trip, not two. */
+export const getPotmPlaces = async (
+  supabase: ReturnType<typeof supabaseServer>,
+  gameweekId: string,
+  gameDate: string
+): Promise<Record<string, PotmPlace>> => {
+  const [closed, votes] = await Promise.all([
+    isPotmVotingClosed(supabase, gameDate),
+    fetchVotedPlayerIds(supabase, gameweekId),
+  ]);
+  return potmPlacesFromVotes(votes, closed);
 };

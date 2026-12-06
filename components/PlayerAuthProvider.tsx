@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import useSWR from "swr";
+import useSWR, { preload } from "swr";
 import { fetcher } from "@/lib/swr";
 import PlayerAuthSheet, { type SheetMode } from "@/components/PlayerAuthSheet";
 import type { MePlayer, MeResponse } from "@/lib/types";
@@ -53,6 +53,21 @@ export default function PlayerAuthProvider({ children }: { children: React.React
   useEffect(() => {
     if (currentPlayerId) rememberLastSignedInPlayer(currentPlayerId);
   }, [currentPlayerId]);
+
+  // Signed out: fetch the "Which player are you?" list once the page is idle,
+  // so the sheet opens with names instead of a skeleton. ~10KB.
+  const signedOut = me !== undefined && !me.player;
+  useEffect(() => {
+    if (!signedOut) return;
+    const warm = () => void preload("/api/auth/claimable", fetcher);
+    // Safari has no requestIdleCallback; a short delay does the same job.
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(warm, { timeout: 3000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(warm, 1500);
+    return () => clearTimeout(timer);
+  }, [signedOut]);
 
   const requirePlayer = useCallback(
     (reason?: string) => {
