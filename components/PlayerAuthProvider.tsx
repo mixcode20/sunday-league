@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/swr";
 import PlayerAuthSheet, { type SheetMode } from "@/components/PlayerAuthSheet";
 import type { MePlayer, MeResponse } from "@/lib/types";
+import { rememberLastSignedInPlayer } from "@/lib/lastSignedInPlayer";
 
 export const ME_KEY = "/api/auth/me";
 
@@ -46,6 +47,12 @@ export default function PlayerAuthProvider({ children }: { children: React.React
   }, []);
 
   const currentPlayer = me?.player ?? null;
+
+  // Remember who signed in here; survives sign-out for the name list.
+  const currentPlayerId = currentPlayer?.id ?? null;
+  useEffect(() => {
+    if (currentPlayerId) rememberLastSignedInPlayer(currentPlayerId);
+  }, [currentPlayerId]);
 
   const requirePlayer = useCallback(
     (reason?: string) => {

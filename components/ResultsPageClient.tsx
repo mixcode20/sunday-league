@@ -221,7 +221,7 @@ export default function ResultsPageClient({
     );
   }
 
-  const { currentGameweek, entries, olderId, newerId, votingClosed } = data;
+  const { currentGameweek, entries, olderId, newerId, votingClosed, potmPlaces } = data;
   const normalized = entries ?? [];
   const summary = buildSummary(currentGameweek);
 
@@ -310,7 +310,12 @@ export default function ResultsPageClient({
       </div>
 
       <div className="bg-[rgba(31,122,99,0.05)] pb-5 pt-[10px] sm:pb-6 sm:pt-[14px]">
-        <TeamsReadOnly entries={normalized} winner={summary.winner} showCounts={false} />
+        <TeamsReadOnly
+          entries={normalized}
+          winner={summary.winner}
+          showCounts={false}
+          potmPlaces={potmPlaces}
+        />
       </div>
 
       <PreMatchPrediction

@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isPotmVotingClosed } from "@/lib/potm";
+import { getPotmPlaces, isPotmVotingClosed } from "@/lib/potm";
 import type { ResultsOverview } from "@/lib/types";
 import { normalizePlayerJoin } from "@/lib/utils";
 
@@ -35,6 +35,7 @@ export const getResultsOverview = async (
       olderId: null,
       newerId: null,
       votingClosed: true,
+      potmPlaces: {},
     };
   }
 
@@ -65,11 +66,18 @@ export const getResultsOverview = async (
       isPotmVotingClosed(supabase, currentGameweek.game_date),
     ]);
 
+  const potmPlaces = await getPotmPlaces(
+    supabase as Parameters<typeof getPotmPlaces>[0],
+    currentGameweek.id,
+    votingClosed
+  );
+
   return {
     currentGameweek,
     entries: (entries ?? []).map(normalizePlayerJoin),
     olderId: older?.id ?? null,
     newerId: newer?.id ?? null,
     votingClosed,
+    potmPlaces,
   };
 };

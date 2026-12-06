@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import useSWR, { useSWRConfig } from "swr";
+import { readLastSignedInPlayer } from "@/lib/lastSignedInPlayer";
 import Modal from "@/components/Modal";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import SelfieCamera from "@/components/SelfieCamera";
@@ -428,12 +429,17 @@ export default function PlayerAuthSheet({
     finish(null);
   };
 
+  // Read once when the sheet opens (it only renders in the browser).
+  const [lastPlayerId] = useState(readLastSignedInPlayer);
   const filteredListed = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return (listed ?? []).filter((candidate) =>
+    const matches = (listed ?? []).filter((candidate) =>
       formatPlayerName(candidate).toLowerCase().includes(query)
     );
-  }, [listed, search]);
+    // Last player signed in on this device goes first.
+    const last = matches.find((candidate) => candidate.id === lastPlayerId);
+    return last ? [last, ...matches.filter((candidate) => candidate !== last)] : matches;
+  }, [listed, search, lastPlayerId]);
 
   const selectedPlayer = listed?.find((candidate) => candidate.id === selectedId) ?? null;
   const intentName = intent?.name ?? "";
@@ -530,7 +536,14 @@ export default function PlayerAuthSheet({
                         : "bg-[var(--off-white-green)] text-[var(--color-text)] hover:bg-[rgba(31,122,99,0.06)]"
                     }`}
                   >
-                    <span className="min-w-0 flex-1 truncate">{formatPlayerName(candidate)}</span>
+                    <span className="min-w-0 flex-1 truncate">
+                      {formatPlayerName(candidate)}
+                      {candidate.id === lastPlayerId ? (
+                        <span className="ml-2 rounded-full bg-[rgba(232,184,75,0.25)] px-2 py-0.5 align-[1px] text-[9px] font-bold uppercase tracking-[0.06em] text-[var(--color-primary-dark)]">
+                          Last signed in
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="shrink-0 text-[11px] font-medium text-[var(--color-text-secondary)]">
                       {candidate.games_played} game{candidate.games_played === 1 ? "" : "s"}
                     </span>

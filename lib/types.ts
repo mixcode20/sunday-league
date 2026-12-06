@@ -175,6 +175,8 @@ export type ResultsOverview = {
   olderId: string | null;
   newerId: string | null;
   votingClosed: boolean;
+  /** Crowned POTM places (1 gold, 2 silver) by player id, once voting closes. */
+  potmPlaces: Record<string, 1 | 2>;
 };
 
 export type GameOverview = {

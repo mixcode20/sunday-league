@@ -2,6 +2,7 @@ import type { GameweekPlayer, Team, Winner } from "@/lib/types";
 import YouTag from "@/components/YouTag";
 import { formatPlayerName } from "@/lib/utils";
 import TrophyIcon from "@/components/TrophyIcon";
+import PotmIcon from "@/components/PotmIcon";
 
 const TEAM_LIMITS: Record<Team, number> = {
   darks: 7,
@@ -13,10 +14,13 @@ export default function TeamsReadOnly({
   entries,
   winner,
   showCounts = true,
+  potmPlaces,
 }: {
   entries: GameweekPlayer[];
   winner?: Winner | null;
   showCounts?: boolean;
+  /** Crowned POTM places by player id: gold crown for 1st, silver for 2nd. */
+  potmPlaces?: Record<string, 1 | 2>;
 }) {
   const grouped: Record<Team, GameweekPlayer[]> = {
     darks: [],
@@ -105,7 +109,14 @@ export default function TeamsReadOnly({
                   {formatPlayerName(entry.players)}
                   <YouTag playerId={entry.player_id} />
                 </span>
-              ) : (
+              ) : null}
+              {entry && potmPlaces?.[entry.player_id] ? (
+                <PotmIcon
+                  place={potmPlaces[entry.player_id]}
+                  className="ml-auto h-[16px] w-[15px]"
+                />
+              ) : null}
+              {entry ? null : (
                 <span className={`text-xs ${isDark ? "text-white/55" : "text-[var(--color-text-secondary)]"}`}>
                   Pick
                 </span>

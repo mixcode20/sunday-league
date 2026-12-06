@@ -1,7 +1,7 @@
 "use client";
 
 import YouTag from "@/components/YouTag";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
 import type { GameweekPlayer, MePlayer, Player } from "@/lib/types";
@@ -62,6 +62,9 @@ export default function JoinSlots({
   >({});
   const [slotErrors, setSlotErrors] = useState<Record<number, string>>({});
   const [highlightedPosition, setHighlightedPosition] = useState<number | null>(null);
+  // Short-lived banner pinned to the bottom of the screen.
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [subMovePrompt, setSubMovePrompt] = useState<{
     mainEntry: GameweekPlayer;
@@ -314,12 +317,13 @@ export default function JoinSlots({
           typeof data?.existing_position === "number"
             ? `You are already in slot ${data.existing_position}.`
             : [apiMessage, details, hint].filter(Boolean).join(" ");
-        setSlotErrors((prev) => ({ ...prev, [position]: errorMessage }));
         if (
           data?.code === "player_already_signed_up" &&
           typeof data?.existing_position === "number"
         ) {
-          setHighlightedPosition(data.existing_position);
+          showAlreadyIn(data.existing_position);
+        } else {
+          setSlotErrors((prev) => ({ ...prev, [position]: errorMessage }));
         }
         setOptimisticByPosition((prev) => {
           const next = { ...prev };
@@ -619,6 +623,18 @@ export default function JoinSlots({
     setOpenSlot(slotIndex);
   };
 
+  // Already on the sheet: glide to their slot, highlight it, and say so in a
+  // banner that clears itself after 3 seconds.
+  const showAlreadyIn = (position: number) => {
+    setHighlightedPosition(position);
+    document
+      .querySelector(`[data-slot-position="${position}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setToast(`You're already in slot ${position}.`);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 3000);
+  };
+
   // A player tapping a free slot joins as themselves: no name picker, so
   // nobody can put someone else down. The first tap signs them in.
   const joinAsMe = async (slotIndex: number) => {
@@ -627,8 +643,7 @@ export default function JoinSlots({
     if (!signedIn) return;
     const existing = liveEntries.find((entry) => entry.player_id === signedIn.id);
     if (existing) {
-      setMessage(`You're already in slot ${existing.position}.`);
-      setHighlightedPosition(existing.position);
+      showAlreadyIn(existing.position);
       return;
     }
     const { position: targetSlot, movedToMain } = resolveJoinTargetSlot(slotIndex);
@@ -816,6 +831,18 @@ export default function JoinSlots({
         </div>
       ) : null}
 
+      {toast ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+16px)] z-50 flex justify-center px-4">
+          <p
+            role="status"
+            className="ui-banner ui-banner-warning max-w-md bg-[#fdf3e1] shadow-[0_8px_24px_rgba(15,61,52,0.18)]"
+            style={{ animation: "ui-fade-in 200ms ease-out" }}
+          >
+            {toast}
+          </p>
+        </div>
+      ) : null}
+
       {message ? (
         <p className="ui-banner ui-banner-warning">
           {message}
@@ -845,6 +872,7 @@ export default function JoinSlots({
             return (
               <div
                 key={`main-${index}`}
+                data-slot-position={slotPosition}
                 className={`relative flex min-h-[60px] flex-col rounded-[8px] border px-4 py-2 text-xs ${
                   entry?.remove_requested
                     ? "border-[rgba(229,72,77,0.18)] bg-[rgba(229,72,77,0.08)] text-[var(--color-danger)]"
@@ -1004,6 +1032,7 @@ export default function JoinSlots({
               return (
                 <div
                   key={`sub-${slotPosition}`}
+                  data-slot-position={slotPosition}
                   className={`relative flex min-h-[60px] flex-col rounded-[8px] border px-4 py-2 text-xs ${
                     entry?.remove_requested
                       ? "border-[rgba(229,72,77,0.18)] bg-[rgba(229,72,77,0.08)] text-[var(--color-danger)]"

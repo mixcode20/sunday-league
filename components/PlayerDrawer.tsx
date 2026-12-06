@@ -69,26 +69,39 @@ function FormTile({
 }
 
 // Which side they're usually picked for, as a mini split in the record row.
+// Mini stacked bar: Darks | Whites share of team picks, % inside each colour.
 function TeamPicksMini({ darks, whites }: { darks: number; whites: number }) {
   const darkPct = Math.round((darks / (darks + whites)) * 100);
+  const segments = [
+    { key: "Darks", pct: darkPct, className: "bg-[var(--color-primary-dark)] text-white" },
+    { key: "Whites", pct: 100 - darkPct, className: "bg-white text-[var(--color-text)]" },
+  ];
   return (
     <span
-      className="flex items-center gap-1.5 text-[10px] font-semibold tabular-nums text-[var(--color-text-secondary)]"
+      className="flex h-[18px] w-[132px] overflow-hidden rounded-[4px] border border-[rgba(15,61,52,0.2)] text-[9px] font-bold tabular-nums"
       title={`Picked for Darks ${darks} times, Whites ${whites} times`}
     >
-      <span className="inline-flex items-center gap-1">
-        <span className="h-2 w-2 rounded-[2px] bg-[var(--color-primary-dark)]" aria-hidden="true" />
-        <span className="sr-only">Darks</span>
-        {darkPct}%
-      </span>
-      <span className="inline-flex items-center gap-1">
-        <span
-          className="h-2 w-2 rounded-[2px] border border-[rgba(15,61,52,0.3)] bg-white"
-          aria-hidden="true"
-        />
-        <span className="sr-only">Whites</span>
-        {100 - darkPct}%
-      </span>
+      {segments.map((segment) =>
+        segment.pct === 0 ? null : (
+          <span
+            key={segment.key}
+            className={`flex shrink-0 items-center justify-center overflow-hidden whitespace-nowrap ${segment.className}`}
+            style={{ width: `${segment.pct}%` }}
+          >
+            {/* Full name when there's room, % only when tight, nothing when tiny. */}
+            {segment.pct >= 50 ? (
+              `${segment.key === "Darks" ? "Dark" : "White"} ${segment.pct}%`
+            ) : segment.pct >= 20 ? (
+              <>
+                <span className="sr-only">{segment.key} </span>
+                {segment.pct}%
+              </>
+            ) : (
+              <span className="sr-only">{`${segment.key} ${segment.pct}%`}</span>
+            )}
+          </span>
+        )
+      )}
     </span>
   );
 }
@@ -140,6 +153,7 @@ function PpgSparkline({ data }: { data: number[] }) {
 type GameweekOverview = {
   currentGameweek: Gameweek | null;
   entries: GameweekPlayer[];
+  potmPlaces?: Record<string, 1 | 2>;
 };
 
 function GameweekDetail({ entry }: { entry: PlayerFormEntry }) {
@@ -199,7 +213,12 @@ function GameweekDetail({ entry }: { entry: PlayerFormEntry }) {
         </div>
       </div>
       <div className="pb-5 pt-[10px]">
-        <TeamsReadOnly entries={entries ?? []} winner={winner} showCounts={false} />
+        <TeamsReadOnly
+          entries={entries ?? []}
+          winner={winner}
+          showCounts={false}
+          potmPlaces={data.potmPlaces}
+        />
       </div>
     </div>
   );
@@ -468,7 +487,7 @@ function RecordBar({
   ];
   return (
     <div className="w-full rounded-[8px] border border-[rgba(15,61,52,0.12)] bg-[var(--off-white-green)] p-[3px]">
-      <div className="flex items-center justify-between gap-2 px-2 pb-1.5 pt-1">
+      <div className="flex items-center justify-between gap-2 pb-1.5 pl-2 pt-[3px]">
         <p className="text-[11px] font-bold text-[var(--color-text)]">
           {total}{" "}
           <span className="font-semibold text-[var(--color-text-secondary)]">

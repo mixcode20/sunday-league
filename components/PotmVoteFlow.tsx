@@ -1,6 +1,7 @@
 "use client";
 
 import YouTag from "@/components/YouTag";
+import PotmIcon from "@/components/PotmIcon";
 import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -11,7 +12,7 @@ import { formatShortGameweekDate } from "@/lib/utils";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import { usePlayerAuth } from "@/components/PlayerAuthProvider";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
-import type { PotmOverview, PotmVoterAuditEntry } from "@/lib/types";
+import type { GameLive, PotmOverview, PotmVoterAuditEntry } from "@/lib/types";
 
 type PotmVoteFlowProps = {
   gameweekId: string;
@@ -455,6 +456,10 @@ export default function PotmVoteFlow({
     fetcher
   );
 
+  // Next week's game (same cache as the game page), for the "I'm in" CTA.
+  const { data: live } = useSWR<GameLive>("/api/game/overview", fetcher);
+  const openGame = live?.openGameweek ?? null;
+
   if (me === undefined || isLoading || !data) {
     return (
       <div className="mx-auto max-w-lg">
@@ -607,6 +612,12 @@ export default function PotmVoteFlow({
                         }`}
                       >
                         {isEmpty ? "Awaiting votes…" : entry.name}
+                        {votingClosed && !isEmpty && index < 2 ? (
+                          <PotmIcon
+                            place={index === 0 ? 1 : 2}
+                            className="ml-1.5 h-[16px] w-[15px]"
+                          />
+                        ) : null}
                         {isEmpty ? null : <YouTag playerId={entry.playerId} />}
                       </span>
                       {isYourVote ? (
@@ -674,12 +685,24 @@ export default function PotmVoteFlow({
           </div>
         ) : null}
 
-        <div className="mt-5">
+        {/* Side by side, with room below for mobile browser bars. */}
+        <div className="mt-5 mb-[calc(env(safe-area-inset-bottom)+40px)] grid grid-cols-2 gap-2">
+          {openGame ? (
+            <Link
+              href="/"
+              className="flex items-center justify-between gap-1 whitespace-nowrap rounded-[8px] bg-[var(--color-primary-dark)] px-3 py-3.5 text-[13px] font-semibold text-white"
+            >
+              I&apos;m in for {formatShortGameweekDate(openGame.game_date)}
+              <ChevronRightIcon />
+            </Link>
+          ) : null}
           <Link
             href="/league"
-            className="flex items-center justify-between rounded-[8px] bg-[var(--off-white-green)] px-4 py-3.5 font-semibold text-[var(--color-text)]"
+            className={`flex items-center justify-between gap-1 whitespace-nowrap rounded-[8px] bg-[var(--off-white-green)] px-3 py-3.5 text-[13px] font-semibold text-[var(--color-text)] ${
+              openGame ? "" : "col-span-2"
+            }`}
           >
-            League table
+            Full league table
             <ChevronRightIcon />
           </Link>
         </div>

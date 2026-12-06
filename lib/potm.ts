@@ -47,3 +47,33 @@ export const formatPotmClosesLabel = (closesAt: Date, now = new Date()): string 
   if (diffDays === 1) return "tomorrow";
   return closesAt.toLocaleDateString("en-US", { weekday: "short" });
 };
+
+export type PotmPlace = 1 | 2;
+
+/**
+ * Crowned POTM places for a gameweek, once voting has closed: 1 for the
+ * most votes, 2 for the next highest count. Ties share a place. Empty while
+ * voting is still open or nobody voted.
+ */
+export const getPotmPlaces = async (
+  supabase: ReturnType<typeof supabaseServer>,
+  gameweekId: string,
+  votingClosed: boolean
+): Promise<Record<string, PotmPlace>> => {
+  if (!votingClosed) return {};
+  const { data: votes } = await supabase
+    .from("potm_votes")
+    .select("voted_player_id")
+    .eq("gameweek_id", gameweekId);
+  const counts = new Map<string, number>();
+  for (const vote of votes ?? []) {
+    counts.set(vote.voted_player_id, (counts.get(vote.voted_player_id) ?? 0) + 1);
+  }
+  const levels = [...new Set(counts.values())].sort((a, b) => b - a).slice(0, 2);
+  const places: Record<string, PotmPlace> = {};
+  for (const [playerId, count] of counts) {
+    const index = levels.indexOf(count);
+    if (index === 0 || index === 1) places[playerId] = (index + 1) as PotmPlace;
+  }
+  return places;
+};
