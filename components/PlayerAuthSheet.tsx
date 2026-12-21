@@ -44,12 +44,14 @@ type ListedPlayer = {
 };
 
 type Intent =
-  | { playerId: string; name: string }
+  | { playerId: string; name: string; claimed?: boolean }
   | { firstName: string; lastName: string; name: string };
 
 type PlayerAuthSheetProps = {
   mode: SheetMode;
   reason?: string;
+  /** Limit the name list to these players, e.g. this game's line-up for a vote. */
+  onlyPlayerIds?: string[];
   me: MeResponse | undefined;
   onMeChange: (me: MeResponse) => void;
   onClose: () => void;
@@ -90,6 +92,7 @@ const lastPlayedLabel = (stats: PlayerStats | undefined) => {
 export default function PlayerAuthSheet({
   mode,
   reason,
+  onlyPlayerIds,
   me,
   onMeChange,
   onClose,
@@ -237,7 +240,7 @@ export default function PlayerAuthSheet({
   const chooseExisting = () => {
     const picked = listed?.find((candidate) => candidate.id === selectedId);
     if (!picked) return;
-    void choose({ playerId: picked.id, name: formatPlayerName(picked) });
+    void choose({ playerId: picked.id, name: formatPlayerName(picked), claimed: picked.claimed });
   };
 
   const chooseNew = () => {
@@ -433,13 +436,16 @@ export default function PlayerAuthSheet({
   const [lastPlayerId] = useState(readLastSignedInPlayer);
   const filteredListed = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const matches = (listed ?? []).filter((candidate) =>
-      formatPlayerName(candidate).toLowerCase().includes(query)
+    const allowed = onlyPlayerIds ? new Set(onlyPlayerIds) : null;
+    const matches = (listed ?? []).filter(
+      (candidate) =>
+        (!allowed || allowed.has(candidate.id)) &&
+        formatPlayerName(candidate).toLowerCase().includes(query)
     );
     // Last player signed in on this device goes first.
     const last = matches.find((candidate) => candidate.id === lastPlayerId);
     return last ? [last, ...matches.filter((candidate) => candidate !== last)] : matches;
-  }, [listed, search, lastPlayerId]);
+  }, [listed, search, lastPlayerId, onlyPlayerIds]);
 
   const selectedPlayer = listed?.find((candidate) => candidate.id === selectedId) ?? null;
   const intentName = intent?.name ?? "";
@@ -538,6 +544,17 @@ export default function PlayerAuthSheet({
                   >
                     <span className="min-w-0 flex-1 truncate">
                       {formatPlayerName(candidate)}
+                      {candidate.claimed ? (
+                        <span
+                          className="ml-1.5 inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--color-success)] align-[-2px] text-white"
+                          title="Verified"
+                        >
+                          <svg viewBox="0 0 12 12" className="h-[9px] w-[9px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M2.5 6.2 5 8.5l4.5-5" />
+                          </svg>
+                          <span className="sr-only">Verified</span>
+                        </span>
+                      ) : null}
                       {candidate.id === lastPlayerId ? (
                         <span className="ml-2 rounded-full bg-[rgba(232,184,75,0.25)] px-2 py-0.5 align-[1px] text-[9px] font-bold uppercase tracking-[0.06em] text-[var(--color-primary-dark)]">
                           Last signed in
@@ -551,6 +568,11 @@ export default function PlayerAuthSheet({
                 ))
               )}
             </div>
+            {selectedPlayer?.claimed ? (
+              <p className="mt-3 text-center text-xs text-[var(--color-text-secondary)]">
+                Welcome back, {selectedPlayer.first_name}. We&apos;ll text the number you verified with.
+              </p>
+            ) : null}
             <button
               type="button"
               className="ui-btn ui-btn-primary mt-3 w-full"
@@ -559,16 +581,19 @@ export default function PlayerAuthSheet({
             >
               {selectedPlayer ? `I'm ${formatPlayerName(selectedPlayer)}` : "Select your name"}
             </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary mt-2 w-full"
-              onClick={() => {
-                setNotice("");
-                goTo("create");
-              }}
-            >
-              Add me to the list
-            </button>
+            {/* A vote list is the game's line-up: a brand-new name can't be in it. */}
+            {onlyPlayerIds ? null : (
+              <button
+                type="button"
+                className="ui-btn ui-btn-secondary mt-2 w-full"
+                onClick={() => {
+                  setNotice("");
+                  goTo("create");
+                }}
+              >
+                Add me to the list
+              </button>
+            )}
           </div>
         ) : null}
 
@@ -628,8 +653,9 @@ export default function PlayerAuthSheet({
             }}
           >
             <p className="text-sm text-[var(--color-text-secondary)]">
-              We&apos;ll text you a code so nobody else can play or vote as you. Once every 90
-              days.
+              {intent && "claimed" in intent && intent.claimed
+                ? `Welcome back, ${intent.name}. Enter the number you verified with and we'll text you a code.`
+                : "We'll text you a code so nobody else can play or vote as you. Once every 90 days."}
             </p>
             <label className="ui-label mt-4" htmlFor="auth-phone">
               Mobile number

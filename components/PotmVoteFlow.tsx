@@ -617,9 +617,9 @@ export default function PotmVoteFlow({
                         }`}
                       >
                         {isEmpty ? "Awaiting votes…" : entry.name}
-                        {votingClosed && !isEmpty && index < 2 ? (
+                        {votingClosed && !isEmpty && index === 0 ? (
                           <PotmIcon
-                            place={index === 0 ? 1 : 2}
+                            place={1}
                             className="ml-1.5 h-[16px] w-[15px]"
                           />
                         ) : null}
@@ -680,7 +680,9 @@ export default function PotmVoteFlow({
             <button
               type="button"
               onClick={async () => {
-                const player = await requirePlayer("Sign in to vote.");
+                const player = await requirePlayer("Sign in to vote.", {
+                  onlyPlayerIds: data.eligiblePlayers.map((player) => player.id),
+                });
                 if (player) setSpectating(false);
               }}
               className="ui-btn ui-btn-primary mt-3 w-full"
@@ -772,7 +774,9 @@ export default function PotmVoteFlow({
               </p>
               <button
                 type="button"
-                onClick={() => void requirePlayer("Sign in to vote.")}
+                onClick={() => void requirePlayer("Sign in to vote.", {
+                  onlyPlayerIds: data.eligiblePlayers.map((player) => player.id),
+                })}
                 className="ui-btn ui-btn-primary mt-4 w-full"
               >
                 Sign in to vote

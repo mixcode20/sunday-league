@@ -62,22 +62,21 @@ export const fetchVotedPlayerIds = async (
 };
 
 /**
- * Crowned POTM places from a gameweek's votes, once voting has closed: 1 for
- * the most votes, 2 for the next highest count. Ties share a place. Empty
- * while voting is still open or nobody voted.
+ * The crowned Player of the Match, once voting has closed: everyone tied on
+ * the most votes gets place 1. Empty while voting is open or nobody voted.
+ * Only 1st is shown; runners-up aren't marked.
  */
 export const potmPlacesFromVotes = (
   votedPlayerIds: string[],
   votingClosed: boolean
 ): Record<string, PotmPlace> => {
-  if (!votingClosed) return {};
+  if (!votingClosed || votedPlayerIds.length === 0) return {};
   const counts = new Map<string, number>();
   for (const id of votedPlayerIds) counts.set(id, (counts.get(id) ?? 0) + 1);
-  const levels = [...new Set(counts.values())].sort((a, b) => b - a).slice(0, 2);
+  const top = Math.max(...counts.values());
   const places: Record<string, PotmPlace> = {};
   for (const [playerId, count] of counts) {
-    const index = levels.indexOf(count);
-    if (index === 0 || index === 1) places[playerId] = (index + 1) as PotmPlace;
+    if (count === top) places[playerId] = 1;
   }
   return places;
 };

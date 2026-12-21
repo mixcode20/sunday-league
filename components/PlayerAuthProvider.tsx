@@ -17,7 +17,10 @@ type PlayerAuthContextValue = {
    * Resolves with the signed-in player, opening the phone sign-in sheet first
    * if needed. Resolves null if they close it without finishing.
    */
-  requirePlayer: (reason?: string) => Promise<MePlayer | null>;
+  requirePlayer: (
+    reason?: string,
+    options?: { onlyPlayerIds?: string[] }
+  ) => Promise<MePlayer | null>;
   /** Opens the sheet on the account view (or sign-in when signed out). */
   openAccount: () => void;
   /** Re-reads the session, e.g. after a 401 says it expired or was revoked. */
@@ -37,7 +40,11 @@ export default function PlayerAuthProvider({ children }: { children: React.React
     revalidateOnFocus: true,
     shouldRetryOnError: false,
   });
-  const [sheet, setSheet] = useState<{ mode: SheetMode; reason?: string } | null>(null);
+  const [sheet, setSheet] = useState<{
+    mode: SheetMode;
+    reason?: string;
+    onlyPlayerIds?: string[];
+  } | null>(null);
   const resolverRef = useRef<((player: MePlayer | null) => void) | null>(null);
 
   const settle = useCallback((player: MePlayer | null) => {
@@ -70,13 +77,13 @@ export default function PlayerAuthProvider({ children }: { children: React.React
   }, [signedOut]);
 
   const requirePlayer = useCallback(
-    (reason?: string) => {
+    (reason?: string, options?: { onlyPlayerIds?: string[] }) => {
       if (currentPlayer) return Promise.resolve(currentPlayer);
       // A second request while the sheet is open supersedes the first.
       settle(null);
       return new Promise<MePlayer | null>((resolve) => {
         resolverRef.current = resolve;
-        setSheet({ mode: "sign-in", reason });
+        setSheet({ mode: "sign-in", reason, onlyPlayerIds: options?.onlyPlayerIds });
       });
     },
     [currentPlayer, settle]
@@ -113,6 +120,7 @@ export default function PlayerAuthProvider({ children }: { children: React.React
         <PlayerAuthSheet
           mode={sheet.mode}
           reason={sheet.reason}
+          onlyPlayerIds={sheet.onlyPlayerIds}
           me={me}
           onMeChange={(next) => mutate(next, { revalidate: false })}
           onClose={handleClose}
