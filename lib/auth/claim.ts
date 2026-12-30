@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SessionPlayer } from "@/lib/auth/session";
 import { supabaseServer } from "@/lib/supabase";
+import type { Position } from "@/lib/positions";
 
 // What the player chose before verifying: an existing name, or a new one.
 export type ClaimIntent =
@@ -22,7 +23,8 @@ export const parseClaimIntent = (body: unknown): ClaimIntent | null => {
   return { firstName, lastName: String(value.lastName ?? "").trim() };
 };
 
-const PLAYER_COLUMNS = "id, first_name, last_name, avatar_url, archived";
+const PLAYER_COLUMNS =
+  "id, first_name, last_name, avatar_url, archived, primary_position, secondary_position";
 
 const toSessionPlayer = (row: {
   id: string;
@@ -30,12 +32,16 @@ const toSessionPlayer = (row: {
   last_name: string;
   avatar_url: string | null;
   archived: boolean | null;
+  primary_position: string | null;
+  secondary_position: string | null;
 }): SessionPlayer => ({
   id: row.id,
   first_name: row.first_name,
   last_name: row.last_name,
   avatar_url: row.avatar_url ?? null,
   archived: Boolean(row.archived),
+  primary_position: (row.primary_position as Position | null) ?? null,
+  secondary_position: (row.secondary_position as Position | null) ?? null,
 });
 
 // Links a verified, not-yet-linked number to a player. Once linked, only an
@@ -102,11 +108,15 @@ export const claimPlayer = async (phone: string, intent: ClaimIntent): Promise<C
   return { ok: true, player: toSessionPlayer(data) };
 };
 
+// Throws on a database error: treating a failed lookup as "no player" would
+// send a linked number down the claim path and report "linked to a different
+// number".
 export const findPlayerByPhone = async (phone: string): Promise<SessionPlayer | null> => {
-  const { data } = await supabaseServer()
+  const { data, error } = await supabaseServer()
     .from("players")
     .select(PLAYER_COLUMNS)
     .eq("phone_e164", phone)
     .maybeSingle();
+  if (error) throw new Error(`Failed to look up player by phone: ${error.message}`);
   return data ? toSessionPlayer(data) : null;
 };

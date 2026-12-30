@@ -303,7 +303,7 @@ export default function ResultsPageClient({
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-success)] opacity-75 motion-reduce:animate-none" />
               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--color-success)]" />
             </span>
-            POTM voting <span className="underline decoration-2 underline-offset-2">open</span>
+            MOTM voting <span className="underline decoration-2 underline-offset-2">open</span>
           </Link>
         )}
       </div>
@@ -314,6 +314,7 @@ export default function ResultsPageClient({
           winner={summary.winner}
           showCounts={false}
           potmPlaces={potmPlaces}
+          gameweekId={currentGameweek.id}
         />
       </div>
 

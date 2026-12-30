@@ -1,4 +1,12 @@
-import type { InsightCheck, MatchInsight, MatchPrediction, TeamSide, Winner } from "@/lib/types";
+import { POSITION_EDGE, isReadable, middleOf } from "@/lib/positions";
+import type {
+  InsightCheck,
+  MatchInsight,
+  MatchPositions,
+  MatchPrediction,
+  TeamSide,
+  Winner,
+} from "@/lib/types";
 
 // After the organiser enters the result: how did the pre-match call and each
 // "thing to watch" hold up? Plain function, so it runs wherever the
@@ -99,6 +107,106 @@ const lineFor = (insight: MatchInsight, result: Result): ReportLine | null => {
     : { tone: "bad", text: `${pair} were breached: ${teamName(check.team)} conceded ${conceded} (expected ${check.baseline}).` };
 };
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+// How the line-ups by declared position matched the score. Silent on shape
+// until most of both sides have set a position; trends are only quoted once
+// enough past games back them up.
+const positionLines = (positions: MatchPositions | undefined, result: Result): ReportLine[] => {
+  if (!positions) return [];
+  const { sides, trends } = positions;
+  const declared = sides.darks.declared + sides.whites.declared;
+  const size = sides.darks.size + sides.whites.size;
+  if (!isReadable(sides.darks) || !isReadable(sides.whites)) {
+    return [
+      {
+        tone: "neutral",
+        text: `Only ${declared} of ${size} players have set a position, so no positional read yet. Add yours in your profile.`,
+      },
+    ];
+  }
+
+  const lines: ReportLine[] = [];
+  const hasGoals = result.darksScore !== null && result.whitesScore !== null;
+  const scored = (team: TeamSide) => goalsFor(team, result)!;
+
+  // At the back: nobody who defends, or a clear gap in who can.
+  const defD = sides.darks.cover.def;
+  const defW = sides.whites.cover.def;
+  if (hasGoals && (Math.abs(defD - defW) >= POSITION_EDGE || (defD === 0) !== (defW === 0))) {
+    const thin: TeamSide = defD < defW ? "darks" : "whites";
+    const solid = other(thin);
+    const thinConceded = scored(solid);
+    const solidConceded = scored(thin);
+    const thinLabel =
+      sides[thin].cover.def === 0
+        ? `None of the ${teamName(thin)} list defence`
+        : `${teamName(thin)} had ${sides[thin].cover.def} who can defend to ${teamName(solid)}' ${sides[solid].cover.def}`;
+    const trend =
+      trends.defence && sides[thin].cover.def === 0
+        ? ` Across ${trends.defence.teamGames} past line-ups, sides without a defender let in ${trends.defence.withoutDefender} on average, ${trends.defence.withDefender} with one.`
+        : "";
+    if (thinConceded === solidConceded) {
+      lines.push({ tone: "neutral", text: `${thinLabel}, yet both sides conceded ${thinConceded}.${trend}` });
+    } else {
+      lines.push(
+        thinConceded > solidConceded
+          ? { tone: "good", text: `${thinLabel}, and it showed: they conceded ${thinConceded} to ${solidConceded}.${trend}` }
+          : { tone: "bad", text: `${thinLabel}, but they conceded fewer (${thinConceded} to ${solidConceded}).${trend}` }
+      );
+    }
+  }
+
+  // Up front: a clear gap in who plays in attack.
+  const attD = sides.darks.cover.att;
+  const attW = sides.whites.cover.att;
+  if (hasGoals && Math.abs(attD - attW) >= POSITION_EDGE) {
+    const heavy: TeamSide = attD > attW ? "darks" : "whites";
+    const light = other(heavy);
+    const label = `${teamName(heavy)} had ${sides[heavy].cover.att} who play up front to ${teamName(light)}' ${sides[light].cover.att}`;
+    const trend = trends.attack
+      ? ` Sides with that edge have outscored the other in ${trends.attack.hits} of ${plural(trends.attack.games, "past game")}.`
+      : "";
+    const heavyGoals = scored(heavy);
+    const lightGoals = scored(light);
+    if (heavyGoals === lightGoals) {
+      lines.push({ tone: "neutral", text: `${label}, but goals were level at ${heavyGoals}.${trend}` });
+    } else {
+      lines.push(
+        heavyGoals > lightGoals
+          ? { tone: "good", text: `${label} and outscored them ${heavyGoals}–${lightGoals}.${trend}` }
+          : { tone: "bad", text: `${label}, but ${teamName(light)} outscored them ${lightGoals}–${heavyGoals}.${trend}` }
+      );
+    }
+  }
+
+  // Midfield: works for result-only games too.
+  const midD = middleOf(sides.darks);
+  const midW = middleOf(sides.whites);
+  if (result.winner && Math.abs(midD - midW) >= POSITION_EDGE) {
+    const busy: TeamSide = midD > midW ? "darks" : "whites";
+    const label = `${teamName(busy)} had more in midfield (${Math.max(midD, midW)} to ${Math.min(midD, midW)})`;
+    const trend = trends.middle
+      ? ` Sides with a midfield edge have won ${trends.middle.hits} of ${plural(trends.middle.games, "past game")}.`
+      : "";
+    lines.push(
+      result.winner === "draw"
+        ? { tone: "neutral", text: `${label} but couldn't turn it into a win.${trend}` }
+        : result.winner === busy
+          ? { tone: "good", text: `${label} and won.${trend}` }
+          : { tone: "bad", text: `${label} but lost.${trend}` }
+    );
+  }
+
+  if (lines.length === 0) {
+    lines.push({
+      tone: "neutral",
+      text: "Evenly matched on positions: no clear edge at the back, in midfield or up front.",
+    });
+  }
+  return lines;
+};
+
 export const buildPostMatchReport = (
   prediction: MatchPrediction,
   result: Result
@@ -107,5 +215,7 @@ export const buildPostMatchReport = (
   const lines = prediction.insights
     .map((insight) => lineFor(insight, result))
     .filter((line): line is ReportLine => line !== null);
+  // Older cached predictions may predate positions.
+  lines.push(...positionLines(prediction.positions, result));
   return { headline: headlineFor(prediction, result), lines };
 };

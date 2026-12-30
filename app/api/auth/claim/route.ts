@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
-import { claimPlayer, parseClaimIntent } from "@/lib/auth/claim";
+import { claimPlayer, findPlayerByPhone, parseClaimIntent } from "@/lib/auth/claim";
 import { toMeResponse } from "@/lib/auth/me";
 import { attachPlayerToSession, getSession } from "@/lib/auth/session";
 
@@ -22,6 +22,26 @@ export async function POST(request: Request) {
   const intent = parseClaimIntent(await request.json().catch(() => null));
   if (!intent) {
     return NextResponse.json({ error: "Pick your name or add yourself." }, { status: 400 });
+  }
+
+  // The number may already be linked even though this session isn't (e.g. a
+  // lookup failed when it was created). Link the session to that player
+  // rather than claiming again.
+  let linked;
+  try {
+    linked = await findPlayerByPhone(session.phone);
+  } catch {
+    return NextResponse.json({ error: "Could not link your number. Try again." }, { status: 500 });
+  }
+  if (linked) {
+    if (linked.archived) {
+      return NextResponse.json(
+        { error: "This number's player is archived. Ask the organiser." },
+        { status: 409 }
+      );
+    }
+    await attachPlayerToSession(session.id, linked.id);
+    return NextResponse.json({ ok: true, me: toMeResponse({ ...session, player: linked }) });
   }
 
   const claimed = await claimPlayer(session.phone, intent);

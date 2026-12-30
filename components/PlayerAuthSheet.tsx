@@ -16,6 +16,7 @@ import {
   phoneErrorMessage,
 } from "@/lib/auth/phone";
 import { fetcher } from "@/lib/swr";
+import { POSITIONS, type Position } from "@/lib/positions";
 import { OPEN_PLAYER_DRAWER_EVENT, leaguePlayerHref } from "@/lib/leagueLinks";
 import { formatPlayerName, formatShortGameweekDate, getWeeksSince } from "@/lib/utils";
 import type { GameLive, MePlayer, MeResponse, PlayerStats } from "@/lib/types";
@@ -85,8 +86,8 @@ const lastPlayedLabel = (stats: PlayerStats | undefined) => {
   if (!stats.lastPlayedDate) return "No games played yet";
   const since = getWeeksSince(stats.lastPlayedDate);
   if (!since) return null;
-  if (since.weeks <= 1) return "Played last week";
-  return `Played ${since.weeks} weeks ago`;
+  if (since.weeks <= 1) return "You last played last week";
+  return `You last played ${since.weeks} weeks ago`;
 };
 
 export default function PlayerAuthSheet({
@@ -388,6 +389,48 @@ export default function PlayerAuthSheet({
     }
     onMeChange({ ...me, player: { ...me.player, avatar_url: null } });
     router.refresh();
+  };
+
+  // Positions: null means "not touched", so the form shows what's saved.
+  const [primaryDraft, setPrimaryDraft] = useState<Position | null>(null);
+  const [secondaryDraft, setSecondaryDraft] = useState<Position | "" | null>(null);
+  const primaryValue: Position | "" = primaryDraft ?? player?.primary_position ?? "";
+  const secondaryRaw: Position | "" = secondaryDraft ?? player?.secondary_position ?? "";
+  // A second position can't repeat the first.
+  const secondaryValue: Position | "" = secondaryRaw === primaryValue ? "" : secondaryRaw;
+  const positionsDirty =
+    primaryValue !== (player?.primary_position ?? "") ||
+    secondaryValue !== (player?.secondary_position ?? "");
+
+  const savePositions = async () => {
+    if (!me?.player || !primaryValue) return;
+    setBusy(true);
+    setError("");
+    const response = await fetch("/api/auth/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        primaryPosition: primaryValue,
+        secondaryPosition: secondaryValue || null,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    setBusy(false);
+    if (!response.ok) {
+      setError(data.error ?? "Could not save your positions.");
+      return;
+    }
+    onMeChange({
+      ...me,
+      player: {
+        ...me.player,
+        primary_position: data.primary_position,
+        secondary_position: data.secondary_position,
+      },
+    });
+    setPrimaryDraft(null);
+    setSecondaryDraft(null);
+    goTo("account");
   };
 
   const signedOut: MeResponse = { verified: false, player: null };
@@ -841,10 +884,10 @@ export default function PlayerAuthSheet({
                   </button>
                 </>
               ) : (
-                <>
+                <div className="mt-6 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    className="ui-btn ui-btn-primary mt-6 w-full"
+                    className="ui-btn ui-btn-primary w-full"
                     onClick={() => setCameraOpen(true)}
                     disabled={busy}
                   >
@@ -852,13 +895,13 @@ export default function PlayerAuthSheet({
                   </button>
                   <button
                     type="button"
-                    className="ui-btn ui-btn-secondary mt-2 w-full"
+                    className="ui-btn ui-btn-secondary w-full"
                     onClick={() => libraryInputRef.current?.click()}
                     disabled={busy}
                   >
-                    Choose from library
+                    Choose photo
                   </button>
-                </>
+                </div>
               )}
 
               <button
@@ -884,20 +927,57 @@ export default function PlayerAuthSheet({
                 aria-label="Edit profile"
               >
                 <PlayerAvatar player={player} className="h-16 w-16 text-lg" />
-                <span className="absolute -bottom-1 -right-1 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[var(--color-primary-dark)] text-white shadow-[0_2px_6px_rgba(15,61,52,0.25)] transition group-active:scale-95">
+                <span className="absolute -bottom-1 -right-1 inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[var(--off-white-green)] text-[var(--color-primary-dark)] shadow-[0_2px_6px_rgba(15,61,52,0.25)] transition group-active:scale-95">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                     <path d="M12 20h9" />
                     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                   </svg>
+                  {/* No primary position yet: flag the edit control itself. */}
+                  {player.primary_position ? null : (
+                    <span className="absolute -right-2 -top-2 inline-flex h-4 w-4 items-center justify-center rounded-full border-2 border-white bg-[var(--color-danger)] text-[9px] font-bold leading-none text-white">
+                      !<span className="sr-only">Add your position</span>
+                    </span>
+                  )}
                 </span>
               </button>
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold text-[var(--color-text)]">
                   {formatPlayerName(player)}
                 </p>
-                <p className="text-xs font-semibold text-[var(--color-success)]">Verified</p>
+                <p className="text-xs font-semibold text-[var(--color-text-secondary)]">Verified</p>
               </div>
             </div>
+
+            {openGame ? (
+              myGameEntry || joinedSlot ? (
+                <Link
+                  href="/"
+                  onClick={() => onDone(player)}
+                  className="relative mt-4 flex items-center justify-center gap-3 rounded-[8px] border border-[rgba(22,163,74,0.25)] bg-[rgba(22,163,74,0.08)] px-4 py-3 text-sm font-semibold text-[var(--color-text)]"
+                >
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-success)] text-white">
+                    <svg viewBox="0 0 12 12" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2.5 6.2 5 8.5l4.5-5" />
+                    </svg>
+                  </span>
+                  <span className="min-w-0">
+                    You&apos;re in for {formatShortGameweekDate(openGame.game_date)}
+                  </span>
+                  <svg viewBox="0 0 24 24" className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m9 6 6 6-6 6" />
+                  </svg>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-secondary-strong mt-4 w-full border"
+                  onClick={() => void joinThisWeek()}
+                  disabled={busy}
+                >
+                  {busy ? "Joining..." : `Join ${formatShortGameweekDate(openGame.game_date)}'s game`}
+                </button>
+              )
+            ) : null}
 
             <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--off-white-green)] px-4 py-3 text-center text-sm">
               {stats ? (
@@ -922,23 +1002,6 @@ export default function PlayerAuthSheet({
                 </Link>
               ) : null}
             </div>
-
-            {openGame ? (
-              myGameEntry || joinedSlot ? (
-                <p className="mt-3 text-center text-sm font-semibold text-[var(--color-success)]">
-                  You&apos;re in for {formatShortGameweekDate(openGame.game_date)}
-                </p>
-              ) : (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-secondary-strong mt-3 w-full border"
-                  onClick={() => void joinThisWeek()}
-                  disabled={busy}
-                >
-                  {busy ? "Joining..." : `Join ${formatShortGameweekDate(openGame.game_date)}'s game`}
-                </button>
-              )
-            ) : null}
 
             <button
               type="button"
@@ -969,32 +1032,29 @@ export default function PlayerAuthSheet({
             <p className="mt-3 text-base font-semibold text-[var(--color-text)]">
               {formatPlayerName(player)}
             </p>
-            <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
-              {player.avatar_url
-                ? "Your photo shows next to your name on the sheet."
-                : "Add a photo so everyone can spot you on the sheet."}
-            </p>
 
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary mt-5 w-full"
-              onClick={() => {
-                setPhotoFromAccount(true);
-                setCameraOpen(true);
-                goTo("photo");
-              }}
-              disabled={busy}
-            >
-              Take a selfie
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary mt-2 w-full"
-              onClick={() => libraryInputRef.current?.click()}
-              disabled={busy}
-            >
-              Choose from library
-            </button>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className="ui-btn ui-btn-primary w-full"
+                onClick={() => {
+                  setPhotoFromAccount(true);
+                  setCameraOpen(true);
+                  goTo("photo");
+                }}
+                disabled={busy}
+              >
+                Take a selfie
+              </button>
+              <button
+                type="button"
+                className="ui-btn ui-btn-secondary w-full"
+                onClick={() => libraryInputRef.current?.click()}
+                disabled={busy}
+              >
+                Choose photo
+              </button>
+            </div>
             {player.avatar_url ? (
               <button
                 type="button"
@@ -1005,6 +1065,76 @@ export default function PlayerAuthSheet({
                 {busy ? "Removing..." : "Remove photo"}
               </button>
             ) : null}
+
+            <form
+              className="mt-6 border-t border-[var(--color-border)] pt-5 text-left"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void savePositions();
+              }}
+            >
+              <label className="ui-label" htmlFor="profile-primary-position">
+                Primary position
+              </label>
+              <select
+                id="profile-primary-position"
+                required
+                value={primaryValue}
+                onChange={(event) => {
+                  setPrimaryDraft(event.target.value as Position);
+                }}
+                className={`ui-input mt-2 ${
+                  primaryValue ? "" : "border-[var(--color-danger)] text-[var(--color-danger)]"
+                }`}
+                aria-invalid={!primaryValue}
+                aria-describedby="profile-primary-position-hint"
+              >
+                <option value="" disabled>
+                  Choose a position
+                </option>
+                {POSITIONS.map((position) => (
+                  <option key={position.value} value={position.value}>
+                    {position.label}
+                  </option>
+                ))}
+              </select>
+              {primaryValue ? null : (
+                <p
+                  id="profile-primary-position-hint"
+                  className="mt-1.5 text-xs font-medium text-[var(--color-danger)]"
+                >
+                  Required
+                </p>
+              )}
+              <label className="ui-label mt-3" htmlFor="profile-secondary-position">
+                Secondary position (optional)
+              </label>
+              <select
+                id="profile-secondary-position"
+                value={secondaryValue}
+                onChange={(event) => {
+                  setSecondaryDraft(event.target.value as Position | "");
+                }}
+                className="ui-input mt-2"
+                disabled={!primaryValue}
+              >
+                <option value="">None</option>
+                {POSITIONS.filter((position) => position.value !== primaryValue).map(
+                  (position) => (
+                    <option key={position.value} value={position.value}>
+                      {position.label}
+                    </option>
+                  )
+                )}
+              </select>
+              <button
+                type="submit"
+                className="ui-btn ui-btn-primary mt-4 w-full"
+                disabled={busy || !primaryValue || !positionsDirty}
+              >
+                {busy ? "Saving..." : "Save positions"}
+              </button>
+            </form>
 
             <button
               type="button"

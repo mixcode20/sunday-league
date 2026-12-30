@@ -62,7 +62,7 @@ export const fetchVotedPlayerIds = async (
 };
 
 /**
- * The crowned Player of the Match, once voting has closed: everyone tied on
+ * The crowned Man of the Match, once voting has closed: everyone tied on
  * the most votes gets place 1. Empty while voting is open or nobody voted.
  * Only 1st is shown; runners-up aren't marked.
  */

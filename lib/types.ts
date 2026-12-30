@@ -1,4 +1,5 @@
 import type { GameFormat } from "@/lib/slots";
+import type { Position } from "@/lib/positions";
 
 export type GameweekStatus = "open" | "locked";
 export type Team = "darks" | "whites" | "subs";
@@ -233,6 +234,8 @@ export type MePlayer = {
   first_name: string;
   last_name: string;
   avatar_url: string | null;
+  primary_position: Position | null;
+  secondary_position: Position | null;
 };
 
 export type MeResponse = {
@@ -271,6 +274,31 @@ export type MatchPrediction = {
   chemistry: Record<TeamSide, TeamChemistry>;
   /** Standout combinations to watch (lib/predictionInsights.ts). */
   insights: MatchInsight[];
+  /** Line-ups by declared position (lib/positionInsights.ts). */
+  positions: MatchPositions;
+};
+
+export type PositionShape = {
+  size: number;
+  /** Players with a primary position set. */
+  declared: number;
+  primary: Record<Position, number>;
+  /** Players who list it as primary or secondary. */
+  cover: Record<Position, number>;
+};
+
+export type PositionTrends = {
+  /** Average goals conceded by sides with / without anyone who defends. */
+  defence: { withDefender: number; withoutDefender: number; teamGames: number } | null;
+  /** Games with an attacker edge: how often that side outscored the other. */
+  attack: { games: number; hits: number } | null;
+  /** Games with a midfield edge: how often that side won. */
+  middle: { games: number; hits: number } | null;
+};
+
+export type MatchPositions = {
+  sides: Record<TeamSide, PositionShape>;
+  trends: PositionTrends;
 };
 
 export type MatchInsight = {

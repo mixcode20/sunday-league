@@ -54,7 +54,12 @@ export default async function TeamsHistoryPage({
           Status: {gameweek.status}
         </p>
       </section>
-      <TeamsReadOnly entries={normalizedEntries} winner={winner} potmPlaces={potmPlaces} />
+      <TeamsReadOnly
+        entries={normalizedEntries}
+        winner={winner}
+        potmPlaces={potmPlaces}
+        gameweekId={gameweekId}
+      />
     </div>
   );
 }

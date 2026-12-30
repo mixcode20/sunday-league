@@ -1,4 +1,4 @@
-// Player of the Match crown-and-player icon. Gold for 1st, silver for 2nd.
+// Man of the Match crown-and-player icon. Gold for 1st, silver for 2nd.
 const PLACE_COLOUR: Record<1 | 2, string> = {
   1: "var(--color-rank-gold)",
   // Brighter than the rank-silver text colour so it reads on the dark card.
@@ -14,7 +14,7 @@ export default function PotmIcon({
   place: 1 | 2;
   className?: string;
 }) {
-  const label = place === 1 ? "Player of the Match" : "Player of the Match runner-up";
+  const label = place === 1 ? "Man of the Match" : "Man of the Match runner-up";
   // Unique mask ids per place so several icons on one page don't clash.
   const id = `potm-${place}`;
   return (

@@ -3,7 +3,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { preload } from "swr";
 import { fetcher } from "@/lib/swr";
-import PlayerAuthSheet, { type SheetMode } from "@/components/PlayerAuthSheet";
+import dynamic from "next/dynamic";
+import type { SheetMode } from "@/components/PlayerAuthSheet";
+
+// Kept out of every page's first load: it only renders once someone opens
+// sign-in or their profile. Warmed on idle below so the first open is instant.
+const loadSheet = () => import("@/components/PlayerAuthSheet");
+const PlayerAuthSheet = dynamic(loadSheet, { ssr: false });
 import type { MePlayer, MeResponse } from "@/lib/types";
 import { rememberLastSignedInPlayer } from "@/lib/lastSignedInPlayer";
 
@@ -61,12 +67,17 @@ export default function PlayerAuthProvider({ children }: { children: React.React
     if (currentPlayerId) rememberLastSignedInPlayer(currentPlayerId);
   }, [currentPlayerId]);
 
-  // Signed out: fetch the "Which player are you?" list once the page is idle,
-  // so the sheet opens with names instead of a skeleton. ~10KB.
-  const signedOut = me !== undefined && !me.player;
+  // Once the page is idle: load the sheet's code, and when signed out the
+  // "Which player are you?" list (~10KB), so the sheet opens with names
+  // instead of a skeleton.
+  const meLoaded = me !== undefined;
+  const signedOut = meLoaded && !me.player;
   useEffect(() => {
-    if (!signedOut) return;
-    const warm = () => void preload("/api/auth/claimable", fetcher);
+    if (!meLoaded) return;
+    const warm = () => {
+      void loadSheet();
+      if (signedOut) void preload("/api/auth/claimable", fetcher);
+    };
     // Safari has no requestIdleCallback; a short delay does the same job.
     if (typeof window.requestIdleCallback === "function") {
       const handle = window.requestIdleCallback(warm, { timeout: 3000 });
@@ -74,7 +85,7 @@ export default function PlayerAuthProvider({ children }: { children: React.React
     }
     const timer = setTimeout(warm, 1500);
     return () => clearTimeout(timer);
-  }, [signedOut]);
+  }, [meLoaded, signedOut]);
 
   const requirePlayer = useCallback(
     (reason?: string, options?: { onlyPlayerIds?: string[] }) => {

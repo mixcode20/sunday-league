@@ -65,7 +65,12 @@ export default async function GameDetailPage({
         )}
       </section>
 
-      <TeamsReadOnly entries={normalizedEntries} winner={winner} potmPlaces={potmPlaces} />
+      <TeamsReadOnly
+        entries={normalizedEntries}
+        winner={winner}
+        potmPlaces={potmPlaces}
+        gameweekId={gameweekId}
+      />
     </div>
   );
 }

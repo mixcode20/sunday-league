@@ -23,7 +23,7 @@ export default function CollectPotmVotesButton({
     if (typeof window === "undefined") return "";
     const origin = window.location.origin;
     const voteUrl = `${origin}/vote/${gameweekId}`;
-    return [`Vote for your Player of the Match — ${formatGameweekDate(gameDate)}`, "", voteUrl].join(
+    return [`Vote for your Man of the Match — ${formatGameweekDate(gameDate)}`, "", voteUrl].join(
       "\n"
     );
   }, [gameweekId, gameDate]);

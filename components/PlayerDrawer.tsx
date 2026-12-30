@@ -218,6 +218,7 @@ function GameweekDetail({ entry }: { entry: PlayerFormEntry }) {
           winner={winner}
           showCounts={false}
           potmPlaces={data.potmPlaces}
+          gameweekId={data.currentGameweek.id}
         />
       </div>
     </div>

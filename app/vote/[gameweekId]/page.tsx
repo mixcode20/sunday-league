@@ -34,7 +34,7 @@ export default async function VotePage({
       <div className="ui-card mx-auto max-w-lg p-6 text-center">
         <h2 className="text-xl font-semibold text-[var(--color-text)]">Voting isn&apos;t open yet</h2>
         <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
-          Player of the Match voting opens once the result is confirmed.
+          Man of the Match voting opens once the result is confirmed.
         </p>
         <Link href="/history" className="ui-btn ui-btn-secondary mt-4 inline-flex">
           Back to results
@@ -48,7 +48,11 @@ export default async function VotePage({
   const [votingClosed, session, { data: openGame }] = await Promise.all([
     isPotmVotingClosed(supabase, gameweek.game_date),
     getSession(),
-    supabase.from("gameweeks").select("game_date").eq("status", "open").maybeSingle(),
+    supabase
+      .from("gameweeks")
+      .select("game_date, gameweek_players(player_id)")
+      .eq("status", "open")
+      .maybeSingle(),
   ]);
 
   return (
@@ -61,6 +65,7 @@ export default async function VotePage({
       votingClosed={votingClosed}
       initialPlayerId={session?.player?.id ?? null}
       openGameDate={openGame?.game_date ?? null}
+      openGamePlayerIds={(openGame?.gameweek_players ?? []).map((entry) => entry.player_id)}
     />
   );
 }

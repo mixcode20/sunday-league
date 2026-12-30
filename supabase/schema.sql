@@ -31,7 +31,19 @@ create table if not exists players (
   phone_e164 text,
   phone_verified_at timestamptz,
   avatar_url text,
-  created_at timestamptz not null default now()
+  -- Self-declared in Edit profile: def / mid / wide / att.
+  primary_position text
+    check (primary_position is null or primary_position in ('def', 'mid', 'wide', 'att')),
+  secondary_position text,
+  created_at timestamptz not null default now(),
+  constraint players_secondary_position_check check (
+    secondary_position is null
+    or (
+      secondary_position in ('def', 'mid', 'wide', 'att')
+      and primary_position is not null
+      and secondary_position <> primary_position
+    )
+  )
 );
 
 -- Names are the identity players pick themselves from, so they must be unique

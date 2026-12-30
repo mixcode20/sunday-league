@@ -52,7 +52,15 @@ export default function SiteNav() {
               className="ml-auto inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-white py-1 pl-1 pr-3 text-xs font-semibold text-[var(--color-text)]"
               aria-label={player ? "Your profile" : "Sign in"}
             >
-              <PlayerAvatar player={player} className="h-7 w-7" />
+              <span className="relative shrink-0">
+                <PlayerAvatar player={player} className="h-7 w-7" />
+                {/* Signed in but no primary position yet: nudge to Edit profile. */}
+                {player && !player.primary_position ? (
+                  <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[var(--color-danger)]">
+                    <span className="sr-only">Add your position</span>
+                  </span>
+                ) : null}
+              </span>
               <span className="max-w-[8rem] truncate">
                 {player ? player.first_name : "Sign in"}
               </span>

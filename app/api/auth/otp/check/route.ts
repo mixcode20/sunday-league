@@ -32,7 +32,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Wrong code. Try again." }, { status: 400 });
   }
 
-  let player: SessionPlayer | null = await findPlayerByPhone(phone);
+  let player: SessionPlayer | null;
+  try {
+    player = await findPlayerByPhone(phone);
+  } catch {
+    return NextResponse.json({ error: "Could not sign you in. Try again." }, { status: 500 });
+  }
   let notice: string | null = null;
   let claimError: string | null = null;
 

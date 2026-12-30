@@ -25,6 +25,8 @@ type PotmVoteFlowProps = {
   initialPlayerId: string | null;
   /** Next week's game date, for the "I'm in" CTA. null when none is open. */
   openGameDate: string | null;
+  /** Who is already on that game's sheet: they don't need the CTA. */
+  openGamePlayerIds: string[];
 };
 
 function RadioDot({ checked, isDark }: { checked: boolean; isDark: boolean }) {
@@ -116,7 +118,7 @@ function VoteHero({
       </div>
 
       <h1 className="mt-2 text-[1.75rem] font-extrabold leading-[1.08] tracking-[-0.02em] text-[var(--color-text)]">
-        Player of the Match
+        Man of the Match
       </h1>
 
       <span className="mt-2 block h-1 w-7 rounded-full bg-[var(--color-rank-gold)]" aria-hidden="true" />
@@ -304,7 +306,7 @@ function AdminVoterAudit({
     if (notVoted.length === 0 || typeof window === "undefined") return;
     const voteUrl = `${window.location.origin}/vote/${gameweekId}`;
     const text = [
-      `Still waiting on ${notVoted.length} Player of the Match vote${
+      `Still waiting on ${notVoted.length} Man of the Match vote${
         notVoted.length === 1 ? "" : "s"
       } — ${gameweekLabel}`,
       "",
@@ -437,8 +439,12 @@ export default function PotmVoteFlow({
   votingClosed,
   initialPlayerId,
   openGameDate,
+  openGamePlayerIds,
 }: PotmVoteFlowProps) {
   const { me, player: signedInPlayer, requirePlayer, refreshMe } = usePlayerAuth();
+  const showImIn =
+    Boolean(openGameDate) &&
+    !(signedInPlayer && openGamePlayerIds.includes(signedInPlayer.id));
   const [votedId, setVotedId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -694,19 +700,19 @@ export default function PotmVoteFlow({
 
         {/* Side by side, with room below for mobile browser bars. */}
         <div className="mt-5 mb-[calc(env(safe-area-inset-bottom)+40px)] grid grid-cols-2 gap-2">
-          {openGameDate ? (
+          {showImIn ? (
             <Link
               href="/"
               className="flex items-center justify-between gap-1 whitespace-nowrap rounded-[8px] bg-[var(--color-primary-dark)] px-3 py-3.5 text-[13px] font-semibold text-white"
             >
-              I&apos;m in for {formatShortGameweekDate(openGameDate)}
+              I&apos;m in for this week
               <ChevronRightIcon />
             </Link>
           ) : null}
           <Link
             href="/league"
             className={`flex items-center justify-between gap-1 whitespace-nowrap rounded-[8px] bg-[var(--off-white-green)] px-3 py-3.5 text-[13px] font-semibold text-[var(--color-text)] ${
-              openGameDate ? "" : "col-span-2"
+              showImIn ? "" : "col-span-2"
             }`}
           >
             Full league table
@@ -730,7 +736,7 @@ export default function PotmVoteFlow({
             Voting has closed
           </h1>
           <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
-            The next gameweek has kicked off, so Player of the Match voting for {gameweekLabel} is no
+            The next gameweek has kicked off, so Man of the Match voting for {gameweekLabel} is no
             longer open.
           </p>
         </div>
@@ -828,7 +834,7 @@ export default function PotmVoteFlow({
       >
         <div className="text-left">
           <p className="text-base leading-relaxed text-[var(--color-text)]">
-            Your Player of the Match vote is for{" "}
+            Your Man of the Match vote is for{" "}
             <span className="font-semibold text-[var(--color-primary-dark)]">{candidateName}</span>.
           </p>
           <p className="mt-2 text-xs text-[var(--color-text-secondary)]">Voting is anonymous.</p>

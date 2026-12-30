@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import { supabaseServer } from "@/lib/supabase";
+import type { Position } from "@/lib/positions";
 
 // One OTP buys a 90-day session. The cookie holds a random token; the database
 // holds only its SHA-256, plus which phone passed OTP and (once claimed) which
@@ -17,6 +18,8 @@ export type SessionPlayer = {
   last_name: string;
   avatar_url: string | null;
   archived: boolean;
+  primary_position: Position | null;
+  secondary_position: Position | null;
 };
 
 export type PlayerSession = {
@@ -59,7 +62,7 @@ export const getSession = async (): Promise<PlayerSession | null> => {
   const { data, error } = await supabaseServer()
     .from("player_sessions")
     .select(
-      "id, phone_e164, expires_at, player_id, players(id, first_name, last_name, avatar_url, archived, phone_e164)"
+      "id, phone_e164, expires_at, player_id, players(id, first_name, last_name, avatar_url, archived, primary_position, secondary_position, phone_e164)"
     )
     .eq("token_hash", hashToken(token))
     .maybeSingle();
@@ -82,6 +85,8 @@ export const getSession = async (): Promise<PlayerSession | null> => {
           last_name: joined.last_name,
           avatar_url: joined.avatar_url ?? null,
           archived: Boolean(joined.archived),
+          primary_position: joined.primary_position ?? null,
+          secondary_position: joined.secondary_position ?? null,
         }
       : null;
 

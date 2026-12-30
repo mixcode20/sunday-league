@@ -3,6 +3,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatPlayerName } from "@/lib/utils";
 import { buildInsights, type InsightGame } from "@/lib/predictionInsights";
+import { buildPositions, type PlayerPositions } from "@/lib/positionInsights";
+import type { Position } from "@/lib/positions";
 import type { MatchPrediction, TeamChemistry, TeamSide } from "@/lib/types";
 
 // Pre-match prediction from teammate combinations, not league position.
@@ -194,7 +196,9 @@ export const predictGameweek = async (
       .select("gameweek_id, player_id, team")
       .in("gameweek_id", ids)
       .neq("team", "subs"),
-    supabase.from("players").select("id, first_name, last_name"),
+    supabase
+      .from("players")
+      .select("id, first_name, last_name, primary_position, secondary_position"),
   ]);
 
   const teams = new Map<string, Record<TeamSide, string[]>>();
@@ -294,6 +298,15 @@ export const predictGameweek = async (
   const names = new Map(
     (players ?? []).map((p) => [p.id as string, formatPlayerName(p)])
   );
+  const positions: PlayerPositions = new Map(
+    (players ?? []).map((p) => [
+      p.id as string,
+      {
+        primary: (p.primary_position as Position | null) ?? null,
+        secondary: (p.secondary_position as Position | null) ?? null,
+      },
+    ])
+  );
 
   return {
     gameweekId,
@@ -312,5 +325,6 @@ export const predictGameweek = async (
       whites: chemistryFor(thisWeek.whites, record, names),
     },
     insights: buildInsights(games, thisWeek, names),
+    positions: buildPositions(games, thisWeek, positions),
   };
 };

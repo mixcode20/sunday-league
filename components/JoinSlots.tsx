@@ -107,6 +107,9 @@ export default function JoinSlots({
     () => (me ? liveEntries.find((entry) => entry.player_id === me.id) ?? null : null),
     [liveEntries, me]
   );
+  // Already on the sheet: free slots are just information, not buttons.
+  // The organiser still gets them to add other people.
+  const freeSlotsReadOnly = Boolean(myEntry) && !isUnlocked;
   const myJoinedAt = myEntry?.created_at ? new Date(myEntry.created_at).getTime() : null;
   useEffect(() => {
     if (myJoinedAt === null || Date.now() - myJoinedAt > UNDO_WINDOW_MS) return;
@@ -974,12 +977,12 @@ export default function JoinSlots({
                   <button
                     type="button"
                     onClick={() => openDropdown(index + 1)}
-                    className="flex w-full items-center justify-between gap-3 text-left"
+                    className="flex w-full items-center justify-between gap-3 text-left disabled:cursor-default"
                     onPointerEnter={onRosterIntent}
                     onTouchStart={onRosterIntent}
                     data-slot-trigger
                     aria-label="Add player"
-                    disabled={isSlotPending(index + 1)}
+                    disabled={freeSlotsReadOnly || isSlotPending(index + 1)}
                   >
                     <span className="inline-flex min-w-0 items-center gap-3">
                       <span className="w-7 text-right text-base font-medium leading-none text-[var(--color-text-secondary)]">
@@ -992,9 +995,11 @@ export default function JoinSlots({
                         Free space
                       </span>
                     </span>
-                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[rgba(15,61,52,0.04)] text-[var(--color-text-secondary)]">
-                      {plusIcon("h-[13px] w-[13px]")}
-                    </span>
+                    {freeSlotsReadOnly ? null : (
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[rgba(15,61,52,0.04)] text-[var(--color-text-secondary)]">
+                        {plusIcon("h-[13px] w-[13px]")}
+                      </span>
+                    )}
                   </button>
                 )}
 
@@ -1138,12 +1143,12 @@ export default function JoinSlots({
                     <button
                       type="button"
                       onClick={() => openDropdown(slotPosition)}
-                      className="flex w-full items-center justify-between gap-3 text-left"
+                      className="flex w-full items-center justify-between gap-3 text-left disabled:cursor-default"
                       onPointerEnter={onRosterIntent}
                       onTouchStart={onRosterIntent}
                     data-slot-trigger
                       aria-label="Add player"
-                      disabled={isSlotPending(slotPosition)}
+                      disabled={freeSlotsReadOnly || isSlotPending(slotPosition)}
                     >
                       <span className="inline-flex min-w-0 items-center gap-3">
                         <span className="w-7 text-right text-base font-medium leading-none text-[var(--color-text-secondary)]">
@@ -1156,9 +1161,11 @@ export default function JoinSlots({
                           Free space
                         </span>
                       </span>
-                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[rgba(15,61,52,0.04)] text-[var(--color-text-secondary)]">
-                        {plusIcon("h-[13px] w-[13px]")}
-                      </span>
+                      {freeSlotsReadOnly ? null : (
+                        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[rgba(15,61,52,0.04)] text-[var(--color-text-secondary)]">
+                          {plusIcon("h-[13px] w-[13px]")}
+                        </span>
+                      )}
                     </button>
                   )}
 

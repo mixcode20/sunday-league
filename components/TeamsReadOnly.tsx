@@ -3,6 +3,7 @@ import YouTag from "@/components/YouTag";
 import { formatPlayerName } from "@/lib/utils";
 import TrophyIcon from "@/components/TrophyIcon";
 import PotmIcon from "@/components/PotmIcon";
+import PotmVotesTrigger from "@/components/PotmVotesTrigger";
 
 const TEAM_LIMITS: Record<Team, number> = {
   darks: 7,
@@ -15,12 +16,15 @@ export default function TeamsReadOnly({
   winner,
   showCounts = true,
   potmPlaces,
+  gameweekId,
 }: {
   entries: GameweekPlayer[];
   winner?: Winner | null;
   showCounts?: boolean;
   /** Crowned POTM places by player id: gold crown for 1st, silver for 2nd. */
   potmPlaces?: Record<string, 1 | 2>;
+  /** With it, organisers can tap the crowned player to see who voted for who. */
+  gameweekId?: string;
 }) {
   const grouped: Record<Team, GameweekPlayer[]> = {
     darks: [],
@@ -93,17 +97,16 @@ export default function TeamsReadOnly({
             slots[index] = overflow[overflowIndex];
             overflowIndex += 1;
           });
-          return slots.map((entry, index) => (
-            <div
-              key={`${team}-${index}`}
-                className={`flex min-h-[52px] items-center rounded-[8px] border px-3 py-2 text-sm ${
-                isDark
-                  ? "border-white/12 bg-white/8 text-white"
-                  : entry
-                    ? "ui-slot-filled"
-                    : "border-[var(--color-border)] bg-white text-[var(--color-text)]"
-              }`}
-            >
+          return slots.map((entry, index) => {
+            const className = `flex min-h-[52px] items-center rounded-[8px] border px-3 py-2 text-sm ${
+              isDark
+                ? "border-white/12 bg-white/8 text-white"
+                : entry
+                  ? "ui-slot-filled"
+                  : "border-[var(--color-border)] bg-white text-[var(--color-text)]"
+            }`;
+            const content = (
+              <>
               {entry ? (
                 <span className={`font-medium ${isDark ? "text-white" : "text-[var(--color-text)]"}`}>
                   {formatPlayerName(entry.players)}
@@ -121,8 +124,18 @@ export default function TeamsReadOnly({
                   Pick
                 </span>
               )}
-            </div>
-          ));
+              </>
+            );
+            return gameweekId && entry && potmPlaces?.[entry.player_id] ? (
+              <PotmVotesTrigger key={`${team}-${index}`} gameweekId={gameweekId} className={className}>
+                {content}
+              </PotmVotesTrigger>
+            ) : (
+              <div key={`${team}-${index}`} className={className}>
+                {content}
+              </div>
+            );
+          });
         })()}
       </div>
     </div>
