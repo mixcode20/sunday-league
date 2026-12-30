@@ -43,6 +43,20 @@ export type GameweekPlayer = {
   players: Player;
 };
 
+/** The table's figures, over one window of gameweeks. */
+export type LeagueWindowStats = {
+  gp: number;
+  gamesWithScore: number;
+  w: number;
+  d: number;
+  l: number;
+  ppg: number;
+  winPct: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDifference: number;
+};
+
 export type LeagueStatRow = {
   id: string;
   name: string;
@@ -60,6 +74,20 @@ export type LeagueStatRow = {
   goalsFor: number;
   goalsAgainst: number;
   goalDifference: number;
+  /** Games played / resolved gameweeks since their first game, 0-100. */
+  attendancePct: number;
+  /** Same, over the last 8 resolved gameweeks (or since their first, if fewer). */
+  attendanceLast8Pct: number;
+  /** Resolved gameweeks since they last played; 0 = played the latest one. */
+  gamesSinceLast: number;
+  /** Date of their most recent counted game. */
+  lastPlayedDate: string | null;
+  /** Games played in the last 8 resolved gameweeks. */
+  gamesLast8: number;
+  /** Active = played in one of the last ACTIVE_WINDOW resolved gameweeks. */
+  status: "active" | "lapsed";
+  /** Same figures over the last 8 resolved gameweeks. */
+  last8: LeagueWindowStats;
 };
 
 export type LeagueTeamRecord = {

@@ -549,6 +549,12 @@ const wordRankBadge = (rank?: number, isWorst?: boolean): BadgeProps => {
   return {};
 };
 
+const weeksAgo = (date: string | null) => {
+  if (!date) return "-";
+  const weeks = Math.floor((Date.now() - new Date(date).getTime()) / (7 * 24 * 60 * 60 * 1000));
+  return weeks < 1 ? "This wk" : `${weeks}w ago`;
+};
+
 export default function PlayerDrawer({
   playerId,
   row,
@@ -710,6 +716,31 @@ export default function PlayerDrawer({
           />
         </div>
       </Card>
+
+      {row ? (
+        <>
+          <SectionHeader label="Attendance" className="mt-4" />
+          <Card>
+            <div className="grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
+              <Stat
+                value={`${Math.round(row.attendancePct)}%`}
+                label="All time"
+                labelTone="caption"
+              />
+              <Stat
+                value={`${Math.round(row.attendanceLast8Pct)}%`}
+                label="Last 8"
+                labelTone="caption"
+              />
+              <Stat
+                value={weeksAgo(row.lastPlayedDate)}
+                label="Last played"
+                labelTone="caption"
+              />
+            </div>
+          </Card>
+        </>
+      ) : null}
 
       {/* Best teammates + Toughest opponent, side by side */}
       {(data.bestTeammates.length > 0 || data.toughestOpponent) && (

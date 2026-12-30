@@ -12,6 +12,7 @@ import Modal from "@/components/Modal";
 // left the one dynamic() actually awaits still downloading after the tap.
 import PlayerAvatar from "@/components/PlayerAvatar";
 import PlayerDrawer from "@/components/PlayerDrawer";
+import SelectCheck from "@/components/SelectCheck";
 import { useOrganiserMode } from "@/components/OrganiserModeProvider";
 import type { LeagueSortDirection, LeagueStatRow, PlayerStats } from "@/lib/types";
 import { formatShortGameDate } from "@/lib/utils";
@@ -27,7 +28,7 @@ const preloadPlayerStats = (playerId: string) => {
   void preload(`/api/players/${playerId}/stats`, fetcher);
 };
 
-type SortKey = "gp" | "w" | "l" | "winPct" | "goalDifference";
+type SortKey = "gp" | "w" | "l" | "winPct" | "goalDifference" | "attendancePct";
 
 const columns: [SortKey, string][] = [
   ["gp", "GP"],
@@ -35,7 +36,83 @@ const columns: [SortKey, string][] = [
   ["l", "L"],
   ["winPct", "W%"],
   ["goalDifference", "GD"],
+  ["attendancePct", "Att"],
 ];
+
+type StatusFilter = "active" | "all";
+type AttendanceWindow = "all" | "last8";
+const ATTENDANCE_STORAGE_KEY = "league-attendance-window";
+
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="inline-flex rounded-full bg-[rgba(15,61,52,0.06)] p-0.5 text-[11px] font-semibold"
+    >
+      {options.map(([optionValue, optionLabel]) => (
+        <button
+          key={optionValue}
+          type="button"
+          role="radio"
+          aria-checked={value === optionValue}
+          onClick={() => onChange(optionValue)}
+          className={`whitespace-nowrap rounded-full px-2.5 py-1.5 transition-colors ${
+            value === optionValue
+              ? "bg-[var(--color-primary-dark)] text-white shadow-sm"
+              : "text-[var(--color-text-secondary)]"
+          }`}
+        >
+          {optionLabel}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Rank, Player, GP, W, L, W%, GD, Att, toggle.
+const COLUMN_WIDTHS = ["6%", "26%", "9%", "9%", "9%", "11%", "10%", "12%", "8%"];
+const TOTAL_COLUMNS = COLUMN_WIDTHS.length;
+
+// Division 1 needs this many games; Division 2 is 1 to DIV1_MIN_GAMES - 1.
+const DIV1_MIN_GAMES = 7;
+// In the Last 8 view nobody can pass 8, so Division 1 is 4 of the last 8.
+const DIV1_MIN_GAMES_LAST8 = 4;
+
+function TableColgroup() {
+  return (
+    <colgroup>
+      {COLUMN_WIDTHS.map((width, index) => (
+        <col key={index} style={{ width }} />
+      ))}
+    </colgroup>
+  );
+}
+
+const weeksSince = (date: string | null) => {
+  if (!date) return "lapsed";
+  const weeks = Math.floor((Date.now() - new Date(date).getTime()) / (7 * 24 * 60 * 60 * 1000));
+  return `${Math.max(weeks, 1)}w`;
+};
+
+function LapsedTag({ row }: { row: LeagueStatRow }) {
+  if (row.status !== "lapsed") return null;
+  return (
+    <span className="ml-1.5 shrink-0 rounded-full bg-[rgba(15,61,52,0.08)] px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-[0.08em] text-[var(--color-text-secondary)]">
+      {weeksSince(row.lastPlayedDate)}
+    </span>
+  );
+}
 
 const compareByName = (a: LeagueStatRow, b: LeagueStatRow) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
@@ -104,6 +181,19 @@ function LastPlayedOverlay({ playerId }: { playerId: string }) {
   );
 }
 
+function LapsedDivider() {
+  return (
+    <tr className="bg-[rgba(15,61,52,0.04)]">
+      <td
+        colSpan={TOTAL_COLUMNS}
+        className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]"
+      >
+        Lapsed · not played in last 15 gameweeks
+      </td>
+    </tr>
+  );
+}
+
 // How much of the top of the screen is covered by sticky things: the site nav
 // (taller when it wraps on small phones) or the table header, which sticks at
 // 69px. Measured, not hard-coded, for that reason.
@@ -112,7 +202,9 @@ const coveredTop = (fromEl: Element | null) => {
   const thead = fromEl?.closest("table")?.querySelector("thead");
   return Math.max(
     nav?.getBoundingClientRect().height ?? 0,
-    69 + (thead?.getBoundingClientRect().height ?? 0)
+    69 +
+      (document.querySelector("[data-league-filter]")?.getBoundingClientRect().height ?? 0) +
+      (thead?.getBoundingClientRect().height ?? 0)
   );
 };
 
@@ -140,7 +232,7 @@ function PinnedPlayerBar({ row, onClose }: { row: LeagueStatRow; onClose: () => 
   }, [row.id]);
 
   return (
-    <div ref={stickyRef} className="sticky z-[5] h-0" style={{ top: 113 }}>
+    <div ref={stickyRef} className="sticky z-[5] h-0" style={{ top: 157 }}>
       <button
         type="button"
         onClick={onClose}
@@ -170,11 +262,47 @@ function PinnedPlayerBar({ row, onClose }: { row: LeagueStatRow; onClose: () => 
   );
 }
 
-export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
+export default function LeagueTableClient({ rows: allRows }: { rows: LeagueStatRow[] }) {
   const { isUnlocked, organiserPin } = useOrganiserMode();
   const { mutate } = useSWRConfig();
   const [sortKey, setSortKey] = useState<SortKey>("winPct");
   const [direction, setDirection] = useState<LeagueSortDirection>("desc");
+  const [statusFilter, setStatusFilterState] = useState<StatusFilter>("active");
+  const [showLapsed, setShowLapsed] = useState(false);
+  const [attendanceWindow, setAttendanceWindowState] = useState<AttendanceWindow>("all");
+  useEffect(() => {
+    try {
+      const savedWindow = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+      // Read after hydration so the server and first client render agree.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (savedWindow === "all" || savedWindow === "last8") setAttendanceWindowState(savedWindow);
+    } catch {}
+  }, []);
+  const setAttendanceWindow = (value: AttendanceWindow) => {
+    setAttendanceWindowState(value);
+    // Choosing a window means you want to compare attendance: sort by it.
+    setSortKey("attendancePct");
+    setDirection("desc");
+    try {
+      window.localStorage.setItem(ATTENDANCE_STORAGE_KEY, value);
+    } catch {}
+  };
+  const allRowsById = useMemo(() => new Map(allRows.map((row) => [row.id, row])), [allRows]);
+  // Last 8 swaps every table figure for its last-8 version, so sorting,
+  // the tiebreaks and the columns all read the same fields either way.
+  // Players with no game in the window drop out.
+  const rows = useMemo(
+    () =>
+      attendanceWindow === "last8"
+        ? allRows
+            .filter((row) => row.last8.gp > 0)
+            .map((row) => ({ ...row, ...row.last8, attendancePct: row.attendanceLast8Pct }))
+        : allRows,
+    [allRows, attendanceWindow]
+  );
+  const div1MinGames = attendanceWindow === "last8" ? DIV1_MIN_GAMES_LAST8 : DIV1_MIN_GAMES;
+  // Not remembered: every visit starts on Active.
+  const setStatusFilter = setStatusFilterState;
   // /league?player=<id> (e.g. "See my stats" in the profile) opens that
   // player's drawer. Synced during render so a client-side navigation to a
   // new ?player= while already on /league opens the new one too.
@@ -310,28 +438,28 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
   );
 
   const goalDifferenceRankMap = useMemo(() => {
-    const eligible = rows.filter((r) => r.gp > 3);
+    const eligible = allRows.filter((r) => r.gp >= DIV1_MIN_GAMES);
     const unique = [...new Set(eligible.map((r) => r.goalDifference))].sort((a, b) => b - a);
     const map = new Map<string, number>();
     for (const row of eligible) {
       map.set(row.id, unique.indexOf(row.goalDifference) + 1);
     }
     return map;
-  }, [rows]);
+  }, [allRows]);
 
-  // Points per game, ranked like the others: players with 4+ games, ties
+  // Points per game, ranked like the others: Division 1 players, ties
   // share a rank. Rounded to the 2dp shown so equal-looking PPGs tie.
   const ppgRankMap = useMemo(() => {
-    const eligible = rows.filter((r) => r.gp > 3);
+    const eligible = allRows.filter((r) => r.gp >= DIV1_MIN_GAMES);
     const key = (r: LeagueStatRow) => Math.round(r.ppg * 100);
     const unique = [...new Set(eligible.map(key))].sort((a, b) => b - a);
     const map = new Map<string, number>();
     for (const row of eligible) map.set(row.id, unique.indexOf(key(row)) + 1);
     return map;
-  }, [rows]);
+  }, [allRows]);
 
   const avgGoalsRankMap = useMemo(() => {
-    const eligible = rows.filter((r) => r.gp > 3 && r.gamesWithScore > 0);
+    const eligible = allRows.filter((r) => r.gp >= DIV1_MIN_GAMES && r.gamesWithScore > 0);
     const unique = [...new Set(eligible.map((r) => r.goalsFor / r.gamesWithScore))].sort((a, b) => b - a);
     const map = new Map<string, number>();
     for (const row of eligible) {
@@ -339,17 +467,17 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
       map.set(row.id, rank);
     }
     return map;
-  }, [rows]);
+  }, [allRows]);
 
   const worstAttackerSet = useMemo(() => {
-    const eligible = rows.filter((r) => r.gp > 3 && r.gamesWithScore > 0);
+    const eligible = allRows.filter((r) => r.gp >= DIV1_MIN_GAMES && r.gamesWithScore > 0);
     if (eligible.length === 0) return new Set<string>();
     const minAvg = Math.min(...eligible.map((r) => r.goalsFor / r.gamesWithScore));
     return new Set(eligible.filter((r) => r.goalsFor / r.gamesWithScore === minAvg).map((r) => r.id));
-  }, [rows]);
+  }, [allRows]);
 
   const avgConcededRankMap = useMemo(() => {
-    const eligible = rows.filter((r) => r.gp > 3 && r.gamesWithScore > 0);
+    const eligible = allRows.filter((r) => r.gp >= DIV1_MIN_GAMES && r.gamesWithScore > 0);
     const unique = [...new Set(eligible.map((r) => r.goalsAgainst / r.gamesWithScore))].sort((a, b) => a - b);
     const map = new Map<string, number>();
     for (const row of eligible) {
@@ -357,18 +485,21 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
       map.set(row.id, rank);
     }
     return map;
-  }, [rows]);
+  }, [allRows]);
 
   const worstDefenderSet = useMemo(() => {
-    const eligible = rows.filter((r) => r.gp > 3 && r.gamesWithScore > 0);
+    const eligible = allRows.filter((r) => r.gp >= DIV1_MIN_GAMES && r.gamesWithScore > 0);
     if (eligible.length === 0) return new Set<string>();
     const maxAvg = Math.max(...eligible.map((r) => r.goalsAgainst / r.gamesWithScore));
     return new Set(eligible.filter((r) => r.goalsAgainst / r.gamesWithScore === maxAvg).map((r) => r.id));
-  }, [rows]);
+  }, [allRows]);
 
-  const { sorted, div2Sorted } = useMemo(() => {
-    const div1 = rows.filter((r) => r.gp >= 4);
-    const div2 = rows.filter((r) => r.gp >= 1 && r.gp < 4);
+  const { sorted, lapsedSorted, div2Sorted } = useMemo(() => {
+    const div1 = rows.filter((r) => r.gp >= div1MinGames);
+    const div2 = rows.filter((r) => r.gp >= 1 && r.gp < div1MinGames);
+    const activeOnly = statusFilter === "active";
+    const div1Main = activeOnly ? div1.filter((r) => r.status === "active") : div1;
+    const div1Lapsed = activeOnly ? div1.filter((r) => r.status === "lapsed") : [];
 
     const sorter = (a: LeagueStatRow, b: LeagueStatRow) => {
       if (sortKey === "winPct") {
@@ -378,9 +509,9 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
         const goalDifferenceDiff = compareNumeric(a.goalDifference, b.goalDifference, direction);
         if (goalDifferenceDiff !== 0) return goalDifferenceDiff;
 
-        // Fewest games played ranks higher (ascending regardless of direction)
-        const gpDiff = a.gp - b.gp;
-        if (gpDiff !== 0) return gpDiff;
+        // Then the more regular attender ranks higher.
+        const attendanceDiff = b.attendancePct - a.attendancePct;
+        if (attendanceDiff !== 0) return attendanceDiff;
 
         return compareByName(a, b);
       }
@@ -388,14 +519,23 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
       const diff = compareNumeric(a[sortKey], b[sortKey], direction);
       if (diff !== 0) return diff;
 
+      // Equal attendance: more games played ranks higher.
+      if (sortKey === "attendancePct") {
+        const gpDiff = compareNumeric(a.gp, b.gp, direction);
+        if (gpDiff !== 0) return gpDiff;
+      }
+
       return compareByName(a, b);
     };
 
     return {
-      sorted: [...div1].sort(sorter),
+      sorted: [...div1Main].sort(sorter),
+      lapsedSorted: [...div1Lapsed].sort(sorter),
       div2Sorted: [...div2].sort(sorter),
     };
-  }, [rows, sortKey, direction]);
+  }, [rows, sortKey, direction, statusFilter, div1MinGames]);
+
+
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -465,29 +605,52 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
           {message.text}
         </div>
       ) : null}
+      {/* Sticks under the nav; the table header sticks under it. */}
+      <div
+        data-league-filter
+        className="sticky top-[69px] z-20 -mx-1 flex h-11 items-center justify-between gap-3 bg-[var(--color-background)] px-2"
+      >
+        <span className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-text-secondary)]">
+          Player view
+        </span>
+        <div className="flex items-center gap-2">
+          {/* Same pill as the attendance switch, with one option that toggles. */}
+          <div className="inline-flex rounded-full bg-[rgba(15,61,52,0.06)] p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={statusFilter === "active"}
+              onClick={() => setStatusFilter(statusFilter === "active" ? "all" : "active")}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-1 pr-2.5 text-[var(--color-text)]"
+            >
+              <SelectCheck checked={statusFilter === "active"} className="h-4 w-4" />
+              Active
+            </button>
+          </div>
+          <Segmented
+            label="Stats window"
+            value={attendanceWindow}
+            onChange={setAttendanceWindow}
+            options={[
+              ["all", "All time"],
+              ["last8", "Last 8"],
+            ]}
+          />
+        </div>
+      </div>
       <div className="ui-table-shell">
         <table className="w-full table-fixed text-left text-xs">
-          <colgroup>
-            <col style={{ width: "6%" }} />
-            <col style={{ width: "29%" }} />
-            <col style={{ width: "11%" }} />
-            <col style={{ width: "11%" }} />
-            <col style={{ width: "11%" }} />
-            <col style={{ width: "13%" }} />
-            <col style={{ width: "12%" }} />
-            {/* Open / close toggle. */}
-            <col style={{ width: "7%" }} />
-          </colgroup>
+          <TableColgroup />
           <thead className="text-[11px] uppercase tracking-[0.14em] text-white">
             <tr>
-              <th className="sticky top-[69px] z-10 rounded-tl-[8px] bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center" />
-              <th className="sticky top-[69px] z-10 bg-[var(--color-primary-dark)] px-3 py-[0.85rem]">
+              <th className="sticky top-[113px] z-10 rounded-tl-[8px] bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center" />
+              <th className="sticky top-[113px] z-10 bg-[var(--color-primary-dark)] px-3 py-[0.85rem]">
                 Player
               </th>
               {columns.map(([key, label]) => (
                 <th
                   key={key}
-                  className="relative sticky top-[69px] z-10 cursor-pointer bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center align-middle"
+                  className="relative sticky top-[113px] z-10 cursor-pointer bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center align-middle"
                   onClick={() => toggleSort(key)}
                 >
                   <div className="flex items-center justify-center leading-tight">
@@ -501,20 +664,22 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                 </th>
               ))}
               <th
-                className="sticky top-[69px] z-10 rounded-tr-[8px] bg-[var(--color-primary-dark)]"
+                className="sticky top-[113px] z-10 rounded-tr-[8px] bg-[var(--color-primary-dark)]"
                 aria-hidden="true"
               />
             </tr>
           </thead>
           <tbody>
-            {sorted.length > 0 ? (
-              sorted.map((row, index) => {
+            {sorted.length > 0 || lapsedSorted.length > 0 ? (
+              [...sorted, ...(showLapsed ? lapsedSorted : [])].map((row, index) => {
                 const isExpanded = expandedPlayerId === row.id;
+                const isLapsedSection = index >= sorted.length;
                 return (
                   <Fragment key={row.id}>
+                    {index === sorted.length ? <LapsedDivider /> : null}
                     <tr
                       id={`league-row-${row.id}`}
-                      className={`cursor-pointer border-t ${isExpanded ? "border-[rgba(15,61,52,0.25)] bg-[var(--color-surface-highlight)]" : "border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)] hover:bg-[var(--color-surface-highlight)]"}`}
+                      className={`cursor-pointer border-t ${isExpanded ? "border-[rgba(15,61,52,0.25)] bg-[var(--color-surface-highlight)]" : "border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)] hover:bg-[var(--color-surface-highlight)]"} ${isLapsedSection && !isExpanded ? "opacity-60" : ""}`}
                       onPointerEnter={() => preloadPlayerStats(row.id)}
                       onTouchStart={() => preloadPlayerStats(row.id)}
                       onClick={(event) => {
@@ -538,7 +703,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                       }}
                     >
                       <td className="px-2 py-2.5 align-middle text-center text-[10px] font-medium text-[var(--color-text-secondary)] opacity-50">
-                        {index + 1}
+                        {isLapsedSection ? "–" : index + 1}
                       </td>
                       <td className="py-2.5 pl-[5px] pr-3 align-middle font-medium text-[var(--color-text)]">
                         <div className={`relative flex min-h-8 items-center ${isUnlocked ? "pr-9" : ""}`}>
@@ -553,6 +718,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                             />
                           ) : null}
                           <span className="min-w-0 truncate">{row.name}</span>
+                          {isExpanded ? null : <LapsedTag row={row} />}
                           {isUnlocked ? (
                             <button
                               type="button"
@@ -575,7 +741,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                         // While open, the drawer below shows the figures in
                         // full, so W / L / W% / GD and the toggle give way to
                         // one pill: when they last played, ending in the "x".
-                        <td colSpan={5} className="px-0 py-2.5 align-middle">
+                        <td colSpan={TOTAL_COLUMNS - 3} className="px-0 py-2.5 align-middle">
                           <LastPlayedOverlay playerId={row.id} />
                         </td>
                       ) : (
@@ -587,6 +753,9 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                           </td>
                           <td className={`px-2 py-2.5 align-middle text-center font-medium ${row.goalDifference > 0 ? "text-[var(--color-success)]" : row.goalDifference < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-text-secondary)]"}`}>
                             {row.goalDifference}
+                          </td>
+                          <td className={`px-1 py-2.5 align-middle text-center text-[var(--color-text-secondary)]`}>
+                            {row.attendancePct.toFixed(0)}%
                           </td>
                           {/* Open / close toggle; the whole row is the button. */}
                           <td className="px-0 py-2.5 align-middle text-center">
@@ -609,7 +778,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                     </tr>
                     {isExpanded || closingPlayerId === row.id ? (
                       <tr className="bg-[var(--color-surface-highlight)]">
-                        <td colSpan={8} className="border-b border-[rgba(15,61,52,0.25)] p-0">
+                        <td colSpan={TOTAL_COLUMNS} className="border-b border-[rgba(15,61,52,0.25)] p-0">
                           {isExpanded ? (
                             <PinnedPlayerBar
                               row={row}
@@ -645,7 +814,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                                 <div className="pt-3">
                                   <PlayerDrawer
                                     playerId={row.id}
-                                    row={row}
+                                    row={allRowsById.get(row.id) ?? row}
                                     ppgRank={ppgRankMap.get(row.id)}
                                     avgGoalsRank={avgGoalsRankMap.get(row.id)}
                                     isWorstAttacker={worstAttackerSet.has(row.id)}
@@ -665,11 +834,28 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
               })
             ) : (
               <tr className="bg-[var(--off-white-green)]">
-                <td colSpan={8} className="px-4 py-6 text-center text-[var(--color-text-secondary)]">
+                <td colSpan={TOTAL_COLUMNS} className="px-4 py-6 text-center text-[var(--color-text-secondary)]">
                   No locked results yet.
                 </td>
               </tr>
             )}
+            {lapsedSorted.length > 0 ? (
+              <tr className="border-t border-[rgba(229,231,235,0.9)] bg-[var(--off-white-green)]">
+                <td colSpan={TOTAL_COLUMNS} className="p-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowLapsed((prev) => !prev)}
+                    className="flex w-full items-center justify-center gap-1.5 py-2.5 text-[11px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  >
+                    {showLapsed ? "Hide" : "Show"} {lapsedSorted.length} lapsed{" "}
+                    {lapsedSorted.length === 1 ? "player" : "players"}
+                    <PlusIcon
+                      className={`h-3 w-3 transition-transform ${showLapsed ? "rotate-45" : ""}`}
+                    />
+                  </button>
+                </td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </div>
@@ -678,22 +864,14 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
         <div className="space-y-2 pt-2">
           <div className="px-1">
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">
-              Division 2 <span className="font-normal opacity-70">· fewer than 4 games</span>
+              Division 2{" "}
+              <span className="font-normal opacity-70">· fewer than {div1MinGames} games
+                {attendanceWindow === "last8" ? " in last 8" : ""}</span>
             </h2>
           </div>
           <div className="ui-table-shell opacity-80">
             <table className="w-full table-fixed text-left text-xs">
-              <colgroup>
-                <col style={{ width: "6%" }} />
-                <col style={{ width: "29%" }} />
-                <col style={{ width: "11%" }} />
-                <col style={{ width: "11%" }} />
-                <col style={{ width: "11%" }} />
-                <col style={{ width: "13%" }} />
-                <col style={{ width: "12%" }} />
-                {/* Open / close toggle. */}
-                <col style={{ width: "7%" }} />
-              </colgroup>
+              <TableColgroup />
               <thead className="text-[11px] uppercase tracking-[0.14em] text-white">
                 <tr>
                   <th className="rounded-tl-[8px] bg-[var(--color-primary-dark)] px-2 py-[0.85rem] text-center" />
@@ -727,7 +905,7 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                     </td>
                     <td className="py-2.5 pl-0 pr-3 align-middle font-medium text-[var(--color-text)]">
                       <div className={`relative flex min-h-8 items-center ${isUnlocked ? "pr-9" : ""}`}>
-                        <span>{row.name}</span>
+                        <span className="min-w-0 truncate">{row.name}</span>
                         {isUnlocked ? (
                           <button
                             type="button"
@@ -753,6 +931,9 @@ export default function LeagueTableClient({ rows }: { rows: LeagueStatRow[] }) {
                     </td>
                     <td className={`px-2 py-2.5 align-middle text-center font-medium ${row.goalDifference > 0 ? "text-[var(--color-success)]" : row.goalDifference < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-text-secondary)]"}`}>
                       {row.goalDifference}
+                    </td>
+                    <td className={`px-1 py-2.5 align-middle text-center text-[var(--color-text-secondary)]`}>
+                      {row.attendancePct.toFixed(0)}%
                     </td>
                     <td aria-hidden="true" />
                   </tr>
