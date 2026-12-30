@@ -69,7 +69,7 @@ function Segmented<T extends string>({
           onClick={() => onChange(optionValue)}
           className={`whitespace-nowrap rounded-full px-2.5 py-1.5 transition-colors ${
             value === optionValue
-              ? "bg-[var(--color-primary-dark)] text-white shadow-sm"
+              ? "bg-[var(--color-primary)] text-white shadow-sm"
               : "text-[var(--color-text-secondary)]"
           }`}
         >
@@ -621,7 +621,7 @@ export default function LeagueTableClient({ rows: allRows }: { rows: LeagueStatR
               role="checkbox"
               aria-checked={statusFilter === "active"}
               onClick={() => setStatusFilter(statusFilter === "active" ? "all" : "active")}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-1 pr-2.5 text-[var(--color-text)]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-2 pr-3 text-[var(--color-text)]"
             >
               <SelectCheck checked={statusFilter === "active"} className="h-4 w-4" />
               Active
