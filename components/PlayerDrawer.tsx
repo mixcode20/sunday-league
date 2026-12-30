@@ -469,12 +469,15 @@ function RecordBar({
   d,
   l,
   picks,
+  attendancePct,
 }: {
   w: number;
   d: number;
   l: number;
   /** Times picked for each side; shown as a mini split on the right. */
   picks?: { darks: number; whites: number };
+  /** All-time attendance rate, shown under the split. */
+  attendancePct?: number;
 }) {
   const total = w + d + l;
   if (total === 0) {
@@ -517,6 +520,12 @@ function RecordBar({
         )
       )}
       </div>
+      {attendancePct !== undefined ? (
+        <p className="px-2 pb-[3px] pt-1.5 text-[11px] font-semibold text-[var(--color-text-secondary)]">
+          Attendance rate{" "}
+          <span className="font-bold text-[var(--color-text)]">{Math.round(attendancePct)}%</span>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -547,12 +556,6 @@ const wordRankBadge = (rank?: number, isWorst?: boolean): BadgeProps => {
   }
   if (rank) return { badge: `#${rank}` };
   return {};
-};
-
-const weeksAgo = (date: string | null) => {
-  if (!date) return "-";
-  const weeks = Math.floor((Date.now() - new Date(date).getTime()) / (7 * 24 * 60 * 60 * 1000));
-  return weeks < 1 ? "This wk" : `${weeks}w ago`;
 };
 
 export default function PlayerDrawer({
@@ -626,6 +629,7 @@ export default function PlayerDrawer({
           d={data.record.d}
           l={data.record.l}
           picks={data.teamPicks}
+          attendancePct={row?.attendancePct}
         />
         <div className="mt-3 grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
           <Stat
@@ -716,31 +720,6 @@ export default function PlayerDrawer({
           />
         </div>
       </Card>
-
-      {row ? (
-        <>
-          <SectionHeader label="Attendance" className="mt-4" />
-          <Card>
-            <div className="grid grid-cols-3 divide-x divide-[rgba(15,61,52,0.08)]">
-              <Stat
-                value={`${Math.round(row.attendancePct)}%`}
-                label="All time"
-                labelTone="caption"
-              />
-              <Stat
-                value={`${Math.round(row.attendanceLast8Pct)}%`}
-                label="Last 8"
-                labelTone="caption"
-              />
-              <Stat
-                value={weeksAgo(row.lastPlayedDate)}
-                label="Last played"
-                labelTone="caption"
-              />
-            </div>
-          </Card>
-        </>
-      ) : null}
 
       {/* Best teammates + Toughest opponent, side by side */}
       {(data.bestTeammates.length > 0 || data.toughestOpponent) && (

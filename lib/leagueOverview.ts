@@ -41,7 +41,7 @@ type Attendance = {
   gamesSinceLast: number;
   lastPlayedDate: string | null;
   gamesLast8: number;
-  status: "active" | "lapsed";
+  status: "active" | "inactive";
   last8: LeagueWindowStats;
 };
 
@@ -120,7 +120,7 @@ const buildAttendance = async (
       gamesSinceLast: newest,
       lastPlayedDate: resolved[newest]?.game_date ?? null,
       gamesLast8: list.filter((index) => index < FORM_WINDOW).length,
-      status: newest < ACTIVE_WINDOW ? "active" : "lapsed",
+      status: newest < ACTIVE_WINDOW ? "active" : "inactive",
       last8: toWindowStats(
         last8.get(playerId) ??
           { gp: 0, gamesWithScore: 0, w: 0, d: 0, l: 0, goalsFor: 0, goalsAgainst: 0 }
@@ -274,7 +274,7 @@ export const getLeagueOverview = async (
         gamesSinceLast: 999,
         lastPlayedDate: null,
         gamesLast8: 0,
-        status: "lapsed" as const,
+        status: "inactive" as const,
         last8: toWindowStats({
           gp: 0,
           gamesWithScore: 0,

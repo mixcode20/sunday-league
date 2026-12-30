@@ -85,7 +85,7 @@ export type LeagueStatRow = {
   /** Games played in the last 8 resolved gameweeks. */
   gamesLast8: number;
   /** Active = played in one of the last ACTIVE_WINDOW resolved gameweeks. */
-  status: "active" | "lapsed";
+  status: "active" | "inactive";
   /** Same figures over the last 8 resolved gameweeks. */
   last8: LeagueWindowStats;
 };
